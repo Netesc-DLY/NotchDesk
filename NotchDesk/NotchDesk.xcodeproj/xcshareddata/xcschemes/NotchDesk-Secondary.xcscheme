@@ -1,0 +1,41 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<Scheme LastUpgradeVersion="1640" version="1.7">
+  <BuildAction parallelizeBuildables="YES" buildImplicitDependencies="YES">
+    <BuildActionEntries>
+      <BuildActionEntry buildForTesting="YES" buildForRunning="YES" buildForProfiling="YES" buildForArchiving="YES" buildForAnalyzing="YES">
+        <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="86C41B04FD2FC2D4E79F73A5" BuildableName="NotchDesk.app" BlueprintName="NotchDesk" ReferencedContainer="container:NotchDesk.xcodeproj" />
+      </BuildActionEntry>
+      <BuildActionEntry buildForTesting="YES" buildForRunning="NO" buildForProfiling="NO" buildForArchiving="NO" buildForAnalyzing="YES">
+        <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="33CCBC475CD29F419AB169E0" BuildableName="NotchDeskTests.xctest" BlueprintName="NotchDeskTests" ReferencedContainer="container:NotchDesk.xcodeproj" />
+      </BuildActionEntry>
+    </BuildActionEntries>
+  </BuildAction>
+  <TestAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.DebuggerFoundation.Launcher.LLDB" shouldUseLaunchSchemeArgsEnv="NO">
+    <Testables>
+      <TestableReference skipped="NO" parallelizable="NO">
+        <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="33CCBC475CD29F419AB169E0" BuildableName="NotchDeskTests.xctest" BlueprintName="NotchDeskTests" ReferencedContainer="container:NotchDesk.xcodeproj" />
+        <SelectedTests>
+          <Test Identifier="VirtualPanelTests" />
+        </SelectedTests>
+      </TestableReference>
+    </Testables>
+    <MacroExpansion>
+      <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="86C41B04FD2FC2D4E79F73A5" BuildableName="NotchDesk.app" BlueprintName="NotchDesk" ReferencedContainer="container:NotchDesk.xcodeproj" />
+    </MacroExpansion>
+    <EnvironmentVariables>
+      <EnvironmentVariable value="YES" isEnabled="YES" key="NOTCHDESK_SECONDARY_TEST" />
+    </EnvironmentVariables>
+  </TestAction>
+  <LaunchAction buildConfiguration="Debug" selectedDebuggerIdentifier="" selectedLauncherIdentifier="Xcode.IDEFoundation.Launcher.PosixSpawn" launchStyle="0" useCustomWorkingDirectory="NO" ignoresPersistentStateOnLaunch="NO" debugDocumentVersioning="YES" allowLocationSimulation="NO">
+    <BuildableProductRunnable runnableDebuggingMode="0">
+      <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="86C41B04FD2FC2D4E79F73A5" BuildableName="NotchDesk.app" BlueprintName="NotchDesk" ReferencedContainer="container:NotchDesk.xcodeproj" />
+    </BuildableProductRunnable>
+  </LaunchAction>
+  <ProfileAction buildConfiguration="Release" shouldUseLaunchSchemeArgsEnv="YES" savedToolIdentifier="" useCustomWorkingDirectory="NO" debugDocumentVersioning="YES">
+    <BuildableProductRunnable runnableDebuggingMode="0">
+      <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="86C41B04FD2FC2D4E79F73A5" BuildableName="NotchDesk.app" BlueprintName="NotchDesk" ReferencedContainer="container:NotchDesk.xcodeproj" />
+    </BuildableProductRunnable>
+  </ProfileAction>
+  <AnalyzeAction buildConfiguration="Debug" />
+  <ArchiveAction buildConfiguration="Release" revealArchiveInOrganizer="YES" />
+</Scheme>

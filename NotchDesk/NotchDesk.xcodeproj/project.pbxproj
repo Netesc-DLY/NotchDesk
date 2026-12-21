@@ -1,0 +1,802 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		EDA3B5389E498DF50B960420 = {
+			isa = PBXBuildFile;
+			fileRef = 45B03B9F89ADEF87C07A93E3;
+		};
+		8B18F9311B568B54E393BB0F = {
+			isa = PBXBuildFile;
+			fileRef = A686EE926057CBB53D0869EC;
+		};
+		54EEDCCE76DA446B03A3AC1B = {
+			isa = PBXBuildFile;
+			fileRef = F93DFC30D5D04C291DA77EF0;
+		};
+		D32CA4C14CC117F47B8713E6 = {
+			isa = PBXBuildFile;
+			fileRef = AAF1AD4A67368C813CA362B2;
+		};
+		74B6BEA83411C4C04BA31BA5 = {
+			isa = PBXBuildFile;
+			fileRef = F0F4E18D6D47631EFBAFC85F;
+		};
+		C05B3730AE92A218A8C84646 = {
+			isa = PBXBuildFile;
+			fileRef = EA4FF498F5A4920DF51B6D3D;
+		};
+		3B4F4049654D864DCD168594 = {
+			isa = PBXBuildFile;
+			fileRef = 0DF290CD1DEDAE460709F01D;
+		};
+		B9835941569AC9BF9A99C9D6 = {
+			isa = PBXBuildFile;
+			fileRef = 2DC7596B323549FBFC9B1005;
+		};
+		B3C4B0EDA53E3FFE50321FC9 = {
+			isa = PBXBuildFile;
+			fileRef = 24D8F513BCC1D4480D7392DA;
+		};
+		C74DB7933595CED78B704E67 = {
+			isa = PBXBuildFile;
+			fileRef = F8C807C7DD331CC8F0D4A875;
+		};
+		629C544D81145028EE370615 = {
+			isa = PBXBuildFile;
+			fileRef = EA71FE229AE30F2FA5ABB631;
+		};
+		19C8464350D0068291E62BA3 = {
+			isa = PBXBuildFile;
+			fileRef = 2733E4CDEE3A69B6D17EC1FF;
+		};
+		167D0FAD7D65A269E20ECC73 = {
+			isa = PBXBuildFile;
+			fileRef = 6A90AC094B250D35120F1EB8;
+		};
+		7A6FFB99E0657FB5411E8761 = {
+			isa = PBXBuildFile;
+			fileRef = 2DE7014D44265E2FCF37F18B;
+		};
+		164AFEB90B2A835BA334DBB7 = {
+			isa = PBXBuildFile;
+			fileRef = 7AD207CDDF8447B628B34073;
+		};
+		B1D656FB5BFBD9435D9A5950 = {
+			isa = PBXBuildFile;
+			fileRef = 6DB7219BAEC0C5C16725885D;
+		};
+		DC169D6F315B726546F89411 = {
+			isa = PBXBuildFile;
+			fileRef = F88C346895E51115F655D1C4;
+		};
+		3661B58BF65F9517833A04F5 = {
+			isa = PBXBuildFile;
+			fileRef = 1663041F51D4C080D7748D27;
+		};
+		9E02DEBAA2C8CF0407507A95 = {
+			isa = PBXBuildFile;
+			fileRef = 12BE765176D47051E98C364E;
+		};
+		C85450B8D64E59DE7F984D07 = {
+			isa = PBXBuildFile;
+			fileRef = 597B45B7363934E83FA74133;
+		};
+		185932E9EEAEBF5A2BF3ECF5 = {
+			isa = PBXBuildFile;
+			fileRef = F0093E1097C3817A82CAE94E;
+		};
+		CCC52A8F40A3C564D9ED330B = {
+			isa = PBXBuildFile;
+			fileRef = 62C584FB97099D76501688FD;
+		};
+		8014D8F71EC6ACD313145982 = {
+			isa = PBXBuildFile;
+			fileRef = 22C5823A6A6637EE03197DB2;
+		};
+		75752E7BC3BBA82137AEE472 = {
+			isa = PBXBuildFile;
+			fileRef = B197E4C1B83BE62762F49688;
+		};
+		EFA89A7F7AEF09BD646C3E46 = {
+			isa = PBXBuildFile;
+			fileRef = 9F964524BF95F2930CBA1F5B;
+		};
+		01E0C957D0060DA32C25C37A = {
+			isa = PBXBuildFile;
+			fileRef = B8AF471795E754990ED34437;
+		};
+		AAB9541235636B95DB2AC779 = {
+			isa = PBXBuildFile;
+			fileRef = 641C1679E0C73F4B694C2180;
+		};
+		D3874D68C70CFE149DBA2428 = {
+			isa = PBXBuildFile;
+			fileRef = 78678787D6C0C6EC378D6D54;
+		};
+		6043BC06628EB806AC12FE75 = {
+			isa = PBXBuildFile;
+			fileRef = 69D3919149AB839A7EDBD6B1;
+		};
+		8A750EC36C0D031449B7347F = {
+			isa = PBXBuildFile;
+			fileRef = F5FBE6EE9FBD5E2AEAB163AF;
+		};
+		EE2B541A78B3AB23BD5DC16A = {
+			isa = PBXBuildFile;
+			fileRef = ED23F1A06CE2BA7D99E47D14;
+		};
+		676A974C935DAB34E20C7AB1 = {
+			isa = PBXBuildFile;
+			fileRef = 30C0B6AFA5F301BBCC22F340;
+		};
+		FB52DC35B684DFE3E76CBDCE = {
+			isa = PBXBuildFile;
+			fileRef = C60869FABEB00E88FBF627B1;
+		};
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		D799BAE6088A90139B415FCC = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 633579642D79D259F3001E4F;
+			proxyType = 1;
+			remoteGlobalIDString = 86C41B04FD2FC2D4E79F73A5;
+			remoteInfo = "NotchDesk";
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		06ECF9453C6C36FE40816AB1 = {
+			isa = PBXFileReference;
+			explicitFileType = "wrapper.application";
+			includeInIndex = 0;
+			path = "NotchDesk.app";
+			sourceTree = "BUILT_PRODUCTS_DIR";
+		};
+		63F4D50284EA52AD025FCD25 = {
+			isa = PBXFileReference;
+			explicitFileType = "wrapper.cfbundle";
+			includeInIndex = 0;
+			path = "NotchDeskTests.xctest";
+			sourceTree = "BUILT_PRODUCTS_DIR";
+		};
+		EDB1BC416A9931D736A7E451 = {
+			isa = PBXFileReference;
+			lastKnownFileType = "net.daringfireball.markdown";
+			path = "Architecture.md";
+			sourceTree = "<group>";
+		};
+		82C1117F7C38055D4BA5EB61 = {
+			isa = PBXFileReference;
+			lastKnownFileType = "image.png";
+			path = "Setup.png";
+			sourceTree = "<group>";
+		};
+		4FC99FF22ACF81F25FDC4E9A = {
+			isa = PBXFileReference;
+			lastKnownFileType = "net.daringfireball.markdown";
+			path = "Verification.md";
+			sourceTree = "<group>";
+		};
+		429D0230C59596BAEA6CC819 = {
+			isa = PBXFileReference;
+			lastKnownFileType = "text.plist.xml";
+			path = "Info.plist";
+			sourceTree = "<group>";
+		};
+		45B03B9F89ADEF87C07A93E3 = {
+			isa = PBXFileReference;
+			lastKnownFileType = "image.icns";
+			path = "NotchDesk.icns";
+			sourceTree = "<group>";
+		};
+		BF3DB17D9672DAF33BBC3594 = {
+			isa = PBXFileReference;
+			lastKnownFileType = "text.script.sh";
+			path = "build.sh";
+			sourceTree = "<group>";
+		};
+		384FD6BD531ED458FA34EC61 = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			path = "MakeIcon.swift";
+			sourceTree = "<group>";
+		};
+		53525F5545F1751BFE174F13 = {
+			isa = PBXFileReference;
+			lastKnownFileType = "text.script.sh";
+			path = "test.sh";
+			sourceTree = "<group>";
+		};
+		A686EE926057CBB53D0869EC = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			path = "FrameMeter.swift";
+			sourceTree = "<group>";
+		};
+		F93DFC30D5D04C291DA77EF0 = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			path = "Geometry.swift";
+			sourceTree = "<group>";
+		};
+		AAF1AD4A67368C813CA362B2 = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			path = "OverlayPolicy.swift";
+			sourceTree = "<group>";
+		};
+		F0F4E18D6D47631EFBAFC85F = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			path = "PointerBoundary.swift";
+			sourceTree = "<group>";
+		};
+		EA4FF498F5A4920DF51B6D3D = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			path = "Recovery.swift";
+			sourceTree = "<group>";
+		};
+		0DF290CD1DEDAE460709F01D = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			path = "Submission.swift";
+			sourceTree = "<group>";
+		};
+		3FAA09EE0B807B0D985C6515 = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.c.h";
+			path = "DisplayBridge.h";
+			sourceTree = "<group>";
+		};
+		A10A2BCFA6F4B6FC5E7067B0 = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.c.h";
+			path = "CGVirtualDisplayPrivate.h";
+			sourceTree = "<group>";
+		};
+		2DC7596B323549FBFC9B1005 = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.c.objc";
+			path = "DisplayBridge.m";
+			sourceTree = "<group>";
+		};
+		24D8F513BCC1D4480D7392DA = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			path = "DesktopLayout.swift";
+			sourceTree = "<group>";
+		};
+		F8C807C7DD331CC8F0D4A875 = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			path = "OverlayMonitor.swift";
+			sourceTree = "<group>";
+		};
+		EA71FE229AE30F2FA5ABB631 = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			path = "PointerFence.swift";
+			sourceTree = "<group>";
+		};
+		2733E4CDEE3A69B6D17EC1FF = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			path = "WindowGatherer.swift";
+			sourceTree = "<group>";
+		};
+		6A90AC094B250D35120F1EB8 = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			path = "DesktopCapture.swift";
+			sourceTree = "<group>";
+		};
+		2DE7014D44265E2FCF37F18B = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			path = "MetalPipe.swift";
+			sourceTree = "<group>";
+		};
+		7AD207CDDF8447B628B34073 = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			path = "MirrorCanvas.swift";
+			sourceTree = "<group>";
+		};
+		6DB7219BAEC0C5C16725885D = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.metal";
+			path = "PassThrough.metal";
+			sourceTree = "<group>";
+		};
+		F88C346895E51115F655D1C4 = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			path = "Guardian.swift";
+			sourceTree = "<group>";
+		};
+		1663041F51D4C080D7748D27 = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			path = "Lifetime.swift";
+			sourceTree = "<group>";
+		};
+		12BE765176D47051E98C364E = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			path = "ControlPanel.swift";
+			sourceTree = "<group>";
+		};
+		597B45B7363934E83FA74133 = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			path = "AppDelegate.swift";
+			sourceTree = "<group>";
+		};
+		F0093E1097C3817A82CAE94E = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			path = "DesktopSession.swift";
+			sourceTree = "<group>";
+		};
+		62C584FB97099D76501688FD = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			path = "Entry.swift";
+			sourceTree = "<group>";
+		};
+		22C5823A6A6637EE03197DB2 = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			path = "Support.swift";
+			sourceTree = "<group>";
+		};
+		B197E4C1B83BE62762F49688 = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			path = "GeometryTests.swift";
+			sourceTree = "<group>";
+		};
+		9F964524BF95F2930CBA1F5B = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			path = "OverlayTests.swift";
+			sourceTree = "<group>";
+		};
+		B8AF471795E754990ED34437 = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			path = "PanelRefreshTests.swift";
+			sourceTree = "<group>";
+		};
+		641C1679E0C73F4B694C2180 = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			path = "PanelTests.swift";
+			sourceTree = "<group>";
+		};
+		78678787D6C0C6EC378D6D54 = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			path = "PipelineTests.swift";
+			sourceTree = "<group>";
+		};
+		69D3919149AB839A7EDBD6B1 = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			path = "PointerTests.swift";
+			sourceTree = "<group>";
+		};
+		F5FBE6EE9FBD5E2AEAB163AF = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			path = "RecoveryTests.swift";
+			sourceTree = "<group>";
+		};
+		ED23F1A06CE2BA7D99E47D14 = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			path = "RenderingTests.swift";
+			sourceTree = "<group>";
+		};
+		30C0B6AFA5F301BBCC22F340 = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			path = "SubmissionTests.swift";
+			sourceTree = "<group>";
+		};
+		C60869FABEB00E88FBF627B1 = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			path = "VirtualPanelTests.swift";
+			sourceTree = "<group>";
+		};
+		3E210EF71E71F9F39940E2A2 = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.c.h";
+			path = "NotchDesk-Bridging-Header.h";
+			sourceTree = "<group>";
+		};
+		8EC9A00BFD09B3190AC6B222 = {
+			isa = PBXFileReference;
+			lastKnownFileType = "net.daringfireball.markdown";
+			path = "README.md";
+			sourceTree = "<group>";
+		};
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		6EF21A861AFE89DDBA9A1538 = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = ( );
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		3F702391394BFDE34B8B5071 = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = ( );
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		FE0A091FDBFB3E9C31B7A1BD = {
+			isa = PBXGroup;
+			children = ( 06ECF9453C6C36FE40816AB1, 63F4D50284EA52AD025FCD25, );
+			name = "Products";
+			sourceTree = "<group>";
+		};
+		21B31F76602B7B8EC81A2A47 = {
+			isa = PBXGroup;
+			children = ( EDB1BC416A9931D736A7E451, 82C1117F7C38055D4BA5EB61, 4FC99FF22ACF81F25FDC4E9A, );
+			path = "Docs";
+			sourceTree = "<group>";
+		};
+		B3D57D810E8D9169C02AFD20 = {
+			isa = PBXGroup;
+			children = ( 429D0230C59596BAEA6CC819, 45B03B9F89ADEF87C07A93E3, );
+			path = "Resources";
+			sourceTree = "<group>";
+		};
+		33084B0788DBC2BB2A802C14 = {
+			isa = PBXGroup;
+			children = ( BF3DB17D9672DAF33BBC3594, 384FD6BD531ED458FA34EC61, 53525F5545F1751BFE174F13, );
+			path = "Scripts";
+			sourceTree = "<group>";
+		};
+		8EAC9879636430D3782138E9 = {
+			isa = PBXGroup;
+			children = ( A686EE926057CBB53D0869EC, F93DFC30D5D04C291DA77EF0, AAF1AD4A67368C813CA362B2, F0F4E18D6D47631EFBAFC85F, EA4FF498F5A4920DF51B6D3D, 0DF290CD1DEDAE460709F01D, );
+			path = "DeskCore";
+			sourceTree = "<group>";
+		};
+		44B4D774157A8BA3EFFB2087 = {
+			isa = PBXGroup;
+			children = ( 3FAA09EE0B807B0D985C6515, );
+			path = "include";
+			sourceTree = "<group>";
+		};
+		5C52FC5F0D273B86BDD00D94 = {
+			isa = PBXGroup;
+			children = ( 44B4D774157A8BA3EFFB2087, A10A2BCFA6F4B6FC5E7067B0, 2DC7596B323549FBFC9B1005, );
+			path = "DisplayBridge";
+			sourceTree = "<group>";
+		};
+		9742E66E9AC4A8D94F81E372 = {
+			isa = PBXGroup;
+			children = ( 24D8F513BCC1D4480D7392DA, );
+			path = "Display";
+			sourceTree = "<group>";
+		};
+		A2134167E7A0501A74D5ACBC = {
+			isa = PBXGroup;
+			children = ( F8C807C7DD331CC8F0D4A875, EA71FE229AE30F2FA5ABB631, 2733E4CDEE3A69B6D17EC1FF, );
+			path = "Input";
+			sourceTree = "<group>";
+		};
+		B33FA8A8101E12A858C34BFB = {
+			isa = PBXGroup;
+			children = ( 6A90AC094B250D35120F1EB8, 2DE7014D44265E2FCF37F18B, 7AD207CDDF8447B628B34073, 6DB7219BAEC0C5C16725885D, );
+			path = "Rendering";
+			sourceTree = "<group>";
+		};
+		B675B7EC62FB6927FD8E26B7 = {
+			isa = PBXGroup;
+			children = ( F88C346895E51115F655D1C4, 1663041F51D4C080D7748D27, );
+			path = "Safety";
+			sourceTree = "<group>";
+		};
+		F069EC4E5E107834E4A20090 = {
+			isa = PBXGroup;
+			children = ( 12BE765176D47051E98C364E, );
+			path = "UI";
+			sourceTree = "<group>";
+		};
+		6F498763783F7ED3A9FD2438 = {
+			isa = PBXGroup;
+			children = ( 9742E66E9AC4A8D94F81E372, A2134167E7A0501A74D5ACBC, B33FA8A8101E12A858C34BFB, B675B7EC62FB6927FD8E26B7, F069EC4E5E107834E4A20090, 597B45B7363934E83FA74133, F0093E1097C3817A82CAE94E, 62C584FB97099D76501688FD, 22C5823A6A6637EE03197DB2, );
+			path = "NotchDesk";
+			sourceTree = "<group>";
+		};
+		399FED1F12C437667DAD9042 = {
+			isa = PBXGroup;
+			children = ( 8EAC9879636430D3782138E9, 5C52FC5F0D273B86BDD00D94, 6F498763783F7ED3A9FD2438, );
+			path = "Sources";
+			sourceTree = "<group>";
+		};
+		DFA45100E073774339024090 = {
+			isa = PBXGroup;
+			children = ( B197E4C1B83BE62762F49688, 9F964524BF95F2930CBA1F5B, B8AF471795E754990ED34437, 641C1679E0C73F4B694C2180, 78678787D6C0C6EC378D6D54, 69D3919149AB839A7EDBD6B1, F5FBE6EE9FBD5E2AEAB163AF, ED23F1A06CE2BA7D99E47D14, 30C0B6AFA5F301BBCC22F340, C60869FABEB00E88FBF627B1, );
+			path = "DeskCoreTests";
+			sourceTree = "<group>";
+		};
+		BC7EB76B251822782DA55566 = {
+			isa = PBXGroup;
+			children = ( DFA45100E073774339024090, );
+			path = "Tests";
+			sourceTree = "<group>";
+		};
+		DC76E9F0C0006E8F919E0C51 = {
+			isa = PBXGroup;
+			children = ( 21B31F76602B7B8EC81A2A47, B3D57D810E8D9169C02AFD20, 33084B0788DBC2BB2A802C14, 399FED1F12C437667DAD9042, BC7EB76B251822782DA55566, 3E210EF71E71F9F39940E2A2, 8EC9A00BFD09B3190AC6B222, FE0A091FDBFB3E9C31B7A1BD, );
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		86C41B04FD2FC2D4E79F73A5 = {
+			isa = PBXNativeTarget;
+			name = "NotchDesk";
+			buildConfigurationList = 5366C2242F16187A4F2801C9;
+			buildPhases = ( 2D199C03A9443158EA78459C, 6EF21A861AFE89DDBA9A1538, FAC9747747EF4A3CDF3471F0, );
+			buildRules = ( );
+			dependencies = ( );
+			productName = "NotchDesk";
+			productReference = 06ECF9453C6C36FE40816AB1;
+			productType = "com.apple.product-type.application";
+		};
+		33CCBC475CD29F419AB169E0 = {
+			isa = PBXNativeTarget;
+			name = "NotchDeskTests";
+			buildConfigurationList = 5121EDF004A6BB9D4252BB08;
+			buildPhases = ( 0B7950DD893B30901E4F420C, 3F702391394BFDE34B8B5071, 55B288CD4F2803B8C5CC99E7, );
+			buildRules = ( );
+			dependencies = ( E9FAD0C6CD43534327C0AF90, );
+			productName = "NotchDeskTests";
+			productReference = 63F4D50284EA52AD025FCD25;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		633579642D79D259F3001E4F = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = "YES";
+				LastSwiftUpdateCheck = "1640";
+				LastUpgradeCheck = "1640";
+				TargetAttributes = {
+					86C41B04FD2FC2D4E79F73A5 = {
+						CreatedOnToolsVersion = "16.4";
+					};
+					33CCBC475CD29F419AB169E0 = {
+						CreatedOnToolsVersion = "16.4";
+						TestTargetID = 86C41B04FD2FC2D4E79F73A5;
+					};
+				};
+			};
+			buildConfigurationList = F8C70E4123C9AE82C42562CC;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = "zh-Hans";
+			hasScannedForEncodings = 0;
+			knownRegions = ( "zh-Hans", "en", "Base", );
+			mainGroup = DC76E9F0C0006E8F919E0C51;
+			productRefGroup = FE0A091FDBFB3E9C31B7A1BD;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = ( 86C41B04FD2FC2D4E79F73A5, 33CCBC475CD29F419AB169E0, );
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		FAC9747747EF4A3CDF3471F0 = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ( EDA3B5389E498DF50B960420, );
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		55B288CD4F2803B8C5CC99E7 = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ( );
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		2D199C03A9443158EA78459C = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ( 8B18F9311B568B54E393BB0F, 54EEDCCE76DA446B03A3AC1B, D32CA4C14CC117F47B8713E6, 74B6BEA83411C4C04BA31BA5, C05B3730AE92A218A8C84646, 3B4F4049654D864DCD168594, B9835941569AC9BF9A99C9D6, B3C4B0EDA53E3FFE50321FC9, C74DB7933595CED78B704E67, 629C544D81145028EE370615, 19C8464350D0068291E62BA3, 167D0FAD7D65A269E20ECC73, 7A6FFB99E0657FB5411E8761, 164AFEB90B2A835BA334DBB7, B1D656FB5BFBD9435D9A5950, DC169D6F315B726546F89411, 3661B58BF65F9517833A04F5, 9E02DEBAA2C8CF0407507A95, C85450B8D64E59DE7F984D07, 185932E9EEAEBF5A2BF3ECF5, CCC52A8F40A3C564D9ED330B, 8014D8F71EC6ACD313145982, );
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		0B7950DD893B30901E4F420C = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ( 75752E7BC3BBA82137AEE472, EFA89A7F7AEF09BD646C3E46, 01E0C957D0060DA32C25C37A, AAB9541235636B95DB2AC779, D3874D68C70CFE149DBA2428, 6043BC06628EB806AC12FE75, 8A750EC36C0D031449B7347F, EE2B541A78B3AB23BD5DC16A, 676A974C935DAB34E20C7AB1, FB52DC35B684DFE3E76CBDCE, );
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		E9FAD0C6CD43534327C0AF90 = {
+			isa = PBXTargetDependency;
+			target = 86C41B04FD2FC2D4E79F73A5;
+			targetProxy = D799BAE6088A90139B415FCC;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		DF76FC78030EB09F81837F86 = {
+			isa = XCBuildConfiguration;
+			name = "Debug";
+			buildSettings = {
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = "local.NotchDesk";
+				LD_RUNPATH_SEARCH_PATHS = ( "$(inherited)", "@executable_path/../Frameworks", "@loader_path/../Frameworks", );
+				HEADER_SEARCH_PATHS = ( "$(inherited)", "$(SRCROOT)/Sources/DisplayBridge/include", );
+				INFOPLIST_FILE = "Resources/Info.plist";
+				GENERATE_INFOPLIST_FILE = "NO";
+				SWIFT_OBJC_BRIDGING_HEADER = "NotchDesk-Bridging-Header.h";
+				ENABLE_HARDENED_RUNTIME = "NO";
+				OTHER_LDFLAGS = ( "$(inherited)", "-framework", "Carbon", );
+			};
+		};
+		A1C17C6688A7A214B2B8E7A5 = {
+			isa = XCBuildConfiguration;
+			name = "Release";
+			buildSettings = {
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = "local.NotchDesk";
+				LD_RUNPATH_SEARCH_PATHS = ( "$(inherited)", "@executable_path/../Frameworks", "@loader_path/../Frameworks", );
+				HEADER_SEARCH_PATHS = ( "$(inherited)", "$(SRCROOT)/Sources/DisplayBridge/include", );
+				INFOPLIST_FILE = "Resources/Info.plist";
+				GENERATE_INFOPLIST_FILE = "NO";
+				SWIFT_OBJC_BRIDGING_HEADER = "NotchDesk-Bridging-Header.h";
+				ENABLE_HARDENED_RUNTIME = "YES";
+				OTHER_LDFLAGS = ( "$(inherited)", "-framework", "Carbon", );
+			};
+		};
+		0DA08F870CA210FC6EC285F9 = {
+			isa = XCBuildConfiguration;
+			name = "Debug";
+			buildSettings = {
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = "local.NotchDeskTests";
+				LD_RUNPATH_SEARCH_PATHS = ( "$(inherited)", "@executable_path/../Frameworks", "@loader_path/../Frameworks", );
+				HEADER_SEARCH_PATHS = ( "$(inherited)", "$(SRCROOT)/Sources/DisplayBridge/include", );
+				GENERATE_INFOPLIST_FILE = "YES";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/NotchDesk.app/Contents/MacOS/NotchDesk";
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				SWIFT_OBJC_BRIDGING_HEADER = "NotchDesk-Bridging-Header.h";
+			};
+		};
+		ABFA3764A8790921319690E2 = {
+			isa = XCBuildConfiguration;
+			name = "Release";
+			buildSettings = {
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = "local.NotchDeskTests";
+				LD_RUNPATH_SEARCH_PATHS = ( "$(inherited)", "@executable_path/../Frameworks", "@loader_path/../Frameworks", );
+				HEADER_SEARCH_PATHS = ( "$(inherited)", "$(SRCROOT)/Sources/DisplayBridge/include", );
+				GENERATE_INFOPLIST_FILE = "YES";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/NotchDesk.app/Contents/MacOS/NotchDesk";
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				SWIFT_OBJC_BRIDGING_HEADER = "NotchDesk-Bridging-Header.h";
+			};
+		};
+		89E1FD6268CC0F221A2BE178 = {
+			isa = XCBuildConfiguration;
+			name = "Debug";
+			buildSettings = {
+				ARCHS = "arm64";
+				SDKROOT = "macosx";
+				SUPPORTED_PLATFORMS = "macosx";
+				MACOSX_DEPLOYMENT_TARGET = "15.0";
+				ALWAYS_SEARCH_USER_PATHS = "NO";
+				CLANG_ENABLE_MODULES = "YES";
+				CLANG_ENABLE_OBJC_ARC = "YES";
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = "YES";
+				CLANG_WARN_BOOL_CONVERSION = "YES";
+				CLANG_WARN_DOCUMENTATION_COMMENTS = "YES";
+				CLANG_WARN_EMPTY_BODY = "YES";
+				CLANG_WARN_ENUM_CONVERSION = "YES";
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = "YES";
+				CLANG_WARN_UNREACHABLE_CODE = "YES";
+				GCC_C_LANGUAGE_STANDARD = "gnu17";
+				GCC_WARN_UNUSED_VARIABLE = "YES";
+				GCC_WARN_UNUSED_FUNCTION = "YES";
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = "Manual";
+				ENABLE_APP_SANDBOX = "NO";
+				ENABLE_USER_SCRIPT_SANDBOXING = "YES";
+				ENABLE_TESTABILITY = "YES";
+				ENABLE_DEBUG_DYLIB = "NO";
+				SWIFT_VERSION = "5.0";
+				GCC_OPTIMIZATION_LEVEL = "0";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				DEBUG_INFORMATION_FORMAT = "dwarf";
+				ONLY_ACTIVE_ARCH = "YES";
+				MTL_ENABLE_DEBUG_INFO = "INCLUDE_SOURCE";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+			};
+		};
+		E6DE6C99132752C914FEF632 = {
+			isa = XCBuildConfiguration;
+			name = "Release";
+			buildSettings = {
+				ARCHS = "arm64";
+				SDKROOT = "macosx";
+				SUPPORTED_PLATFORMS = "macosx";
+				MACOSX_DEPLOYMENT_TARGET = "15.0";
+				ALWAYS_SEARCH_USER_PATHS = "NO";
+				CLANG_ENABLE_MODULES = "YES";
+				CLANG_ENABLE_OBJC_ARC = "YES";
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = "YES";
+				CLANG_WARN_BOOL_CONVERSION = "YES";
+				CLANG_WARN_DOCUMENTATION_COMMENTS = "YES";
+				CLANG_WARN_EMPTY_BODY = "YES";
+				CLANG_WARN_ENUM_CONVERSION = "YES";
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = "YES";
+				CLANG_WARN_UNREACHABLE_CODE = "YES";
+				GCC_C_LANGUAGE_STANDARD = "gnu17";
+				GCC_WARN_UNUSED_VARIABLE = "YES";
+				GCC_WARN_UNUSED_FUNCTION = "YES";
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = "Manual";
+				ENABLE_APP_SANDBOX = "NO";
+				ENABLE_USER_SCRIPT_SANDBOXING = "YES";
+				ENABLE_TESTABILITY = "NO";
+				ENABLE_DEBUG_DYLIB = "NO";
+				SWIFT_VERSION = "5.0";
+				GCC_OPTIMIZATION_LEVEL = "s";
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ONLY_ACTIVE_ARCH = "NO";
+				MTL_ENABLE_DEBUG_INFO = "NO";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited)";
+				SWIFT_COMPILATION_MODE = "wholemodule";
+			};
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		5366C2242F16187A4F2801C9 = {
+			isa = XCConfigurationList;
+			buildConfigurations = ( DF76FC78030EB09F81837F86, A1C17C6688A7A214B2B8E7A5, );
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = "Release";
+		};
+		5121EDF004A6BB9D4252BB08 = {
+			isa = XCConfigurationList;
+			buildConfigurations = ( 0DA08F870CA210FC6EC285F9, ABFA3764A8790921319690E2, );
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = "Release";
+		};
+		F8C70E4123C9AE82C42562CC = {
+			isa = XCConfigurationList;
+			buildConfigurations = ( 89E1FD6268CC0F221A2BE178, E6DE6C99132752C914FEF632, );
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = "Release";
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 633579642D79D259F3001E4F;
+}

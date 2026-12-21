@@ -1,0 +1,296 @@
+import AppKit
+import ScreenCaptureKit
+#if SWIFT_PACKAGE
+import DeskCore
+import DisplayBridge
+#endif
+
+@MainActor
+final class DesktopSession {
+    enum Status {
+        case preparing(String)
+        case live(hz: Int, topInset: Int, trial: Bool)
+        case pausedForTool
+        case finished(String, error: Bool)
+    }
+
+    private var state = SessionState()
+    private var startup: Task<Void, Never>?
+    private var timeout: DispatchWorkItem?
+    private var stopTrial: DispatchWorkItem?
+    private var healthTimer: DispatchSourceTimer?
+    private var guardian: GuardianLink?
+    private var layout: DesktopLayout?
+    private var active: ActiveLayout?
+    private var capture: DesktopCapture?
+    private var canvas: MirrorCanvas?
+    private var fence: PointerFence?
+    private var gatherer: WindowGatherer?
+    private var overlays: OverlayMonitor?
+    private var activity: NSObjectProtocol?
+    private var healthTicks = 0
+    private var restoreCheck: DispatchWorkItem?
+    var status: ((Status) -> Void)?
+    var busy: Bool { state.phase != .idle }
+    var displayStats: String? {
+        guard state.phase == .running, let stats = canvas?.presenter.recent else { return nil }
+        if stats.inputFPS == 0 && stats.outputFPS == 0 { return "近 2 秒无新画面" }
+        return String(format: "近 2 秒   采集 %.0f  ·  呈现 %.0f fps  ·  中位耗时 %.1f ms",
+                      stats.inputFPS, stats.outputFPS, stats.medianMS)
+    }
+
+    func start(hz: Int, trial: Bool, lowLatency: Bool = true) {
+        guard let ticket = state.begin() else { return }
+        restoreCheck?.cancel()
+        restoreCheck = nil
+        let failed: (String) -> Void = { [weak self] message in
+            guard let self, self.state.accepts(ticket) else { return }
+            self.stop(message, error: true)
+        }
+        stage("正在核对权限与显示模式", timeout: 12, ticket: ticket)
+        startup = Task { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                try self.check(ticket)
+                guard Access().ready else { throw DeskError("请先授予录屏和辅助功能权限，然后重新打开 NotchDesk。") }
+                guard NDVirtualScreen.isAvailable else { throw DeskError("当前系统缺少所需的虚拟屏私有接口。") }
+                let panel = try Panel.inspect()
+                guard [60, 120].contains(hz), hz <= panel.maxFPS || hz == 60 else {
+                    throw DeskError("内置屏当前不支持 120 Hz，请选择 60 Hz。")
+                }
+                let pipe = try MetalPipe()
+                // 先完成 TCC 检查。任何授权对话框出现时，硬件主屏仍保持不变。
+                let known = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
+                try self.check(ticket)
+                guard known.displays.contains(where: { $0.displayID == panel.id }) else {
+                    throw DeskError("屏幕录制服务不可用。请检查录屏权限并重开应用。")
+                }
+                let guardLink = GuardianLink()
+                self.guardian = guardLink
+                try guardLink.start(onFailure: failed)
+                try await guardLink.waitForRegistration()
+                try self.check(ticket)
+                let pointer = PointerFence(failure: failed)
+                self.fence = pointer
+                try pointer.install()
+                self.activity = ProcessInfo.processInfo.beginActivity(
+                    options: [.userInitiatedAllowingIdleSystemSleep], reason: "NotchDesk 显示桌面")
+                self.stage("正在创建 2× 虚拟屏", timeout: 10, ticket: ticket)
+                let screens = DesktopLayout(panel: panel, hz: hz)
+                self.layout = screens
+                try screens.attach { failed("虚拟显示器意外断开。") }
+                try await screens.waitForMode()
+                try self.check(ticket)
+
+                let plan = CapturePlan(id: screens.desktopID, format: panel.format, hz: hz)
+                self.stage("正在验证虚拟屏画面和 GPU", timeout: 8, ticket: ticket)
+                try await plan.preflight(on: pipe)
+                try self.check(ticket)
+                self.stage("正在切换主屏并检查顶部空间", timeout: 5, ticket: ticket)
+                let arrangement = try await screens.makePrimary()
+                try self.check(ticket)
+                self.active = arrangement
+                self.stage("正在等待物理屏首帧", timeout: 6, ticket: ticket)
+                let filter = try await plan.filter()
+                try self.check(ticket)
+                let output = try MirrorCanvas(layout: arrangement, pixels: panel.format.pixels,
+                                              renderer: pipe, hz: hz, lowLatency: lowLatency, failure: failed)
+                self.canvas = output
+                // 真正收到 drawable 的 presented 回调之后才限制光标。
+                output.firstPresented = { [weak self] in
+                    self?.finishStartup(ticket: ticket, panel: panel, hz: hz, trial: trial)
+                }
+                let stream = try DesktopCapture(plan: plan, filter: filter,
+                                                 frame: { [presenter = output.presenter] in presenter.submit($0) },
+                                                 failure: { [weak self] reason in
+                    guard let self, self.state.accepts(ticket) else { return }
+                    self.captureInterrupted(reason)
+                })
+                self.capture = stream
+                try await stream.start()
+                try self.check(ticket)
+            } catch {
+                // 已经恢复的旧任务即使稍后返回，也不会触碰新一轮资源。
+                if !Task.isCancelled { failed(error.localizedDescription) }
+            }
+        }
+    }
+
+    private func check(_ ticket: UInt64) throws {
+        try Task.checkCancellation()
+        if !state.accepts(ticket) { throw CancellationError() }
+    }
+
+    private func stage(_ message: String, timeout seconds: Int, ticket: UInt64) {
+        timeout?.cancel()
+        let deadline = DispatchWorkItem { [weak self] in
+            guard let self, self.state.accepts(ticket), self.state.phase == .preparing else { return }
+            self.stop("\(message)时超时。请检查显示模式和录屏权限。", error: true)
+        }
+        timeout = deadline
+        DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(seconds), execute: deadline)
+        status?(.preparing(message))
+    }
+
+    private func finishStartup(ticket: UInt64, panel: Panel, hz: Int, trial: Bool) {
+        guard state.accepts(ticket), state.phase == .preparing else { return }
+        guard let canvas, canvas.positioned, let fence, let active, guardian?.ready == true,
+              let current = layout?.readLayout(), current.panel == active.panel else {
+            stop("启用鼠标保护前，显示或快捷键状态发生变化。", error: true)
+            return
+        }
+        let point = DesktopGeometry.map(panel.pointer, from: panel.initial, to: active.desktop)
+        do {
+            try fence.arm(active.desktop, initial: point)
+        } catch {
+            stop(error.localizedDescription, error: true)
+            return
+        }
+        fence.moved = { [weak canvas] in canvas?.noteMotion() }
+        timeout?.cancel()
+        timeout = nil
+        guard state.activate(ticket) else { return }
+        let monitorTools = OverlayMonitor(layout: active, canvasID: canvas.windowID, baseLevel: MirrorCanvas.normalLevel,
+                                          ceiling: MirrorCanvas.overlayCeiling) { [weak self] policy in
+            guard let self, self.state.accepts(ticket) else { return }
+            self.canvas?.applyOverlayPolicy(policy)
+            if policy.selecting.isEmpty { self.gatherer?.schedule() }
+        }
+        overlays = monitorTools
+        monitorTools.refreshOwners()
+        let mover = WindowGatherer(active, overlays: monitorTools)
+        gatherer = mover
+        mover.schedule()
+        healthTicks = 0
+        let monitor = DispatchSource.makeTimerSource(queue: .main)
+        monitor.schedule(deadline: .now() + .milliseconds(400),
+                         repeating: .milliseconds(400), leeway: .milliseconds(40))
+        monitor.setEventHandler { [weak self] in
+            guard let self, self.state.accepts(ticket) else { return }
+            self.verifyRunning()
+        }
+        healthTimer = monitor
+        monitor.resume()
+        if trial {
+            let stop = DispatchWorkItem { [weak self] in
+                guard let self, self.state.accepts(ticket) else { return }
+                let result = self.canvas?.presenter.summary ?? "未收到画面"
+                self.stop("已恢复内置屏。\(result)。")
+            }
+            stopTrial = stop
+            DispatchQueue.main.asyncAfter(deadline: .now() + 15, execute: stop)
+        }
+        status?(.live(hz: hz, topInset: Int(active.topInset), trial: trial))
+    }
+
+    private func verifyRunning() {
+        guard state.phase == .running else { return }
+        guard let canvas, canvas.positioned, let active,
+              CGMainDisplayID() == active.desktopID,
+              CGDisplayBounds(active.panelID) == active.panel,
+              CGDisplayBounds(active.desktopID) == active.desktop,
+              fence?.check() == true else {
+            stop("显示布局或输入状态已改变，镜像已停止。", error: true)
+            return
+        }
+        if canvas.health.stalled(at: uptime) {
+            captureInterrupted("持续收到操作或新帧，但画面未更新，已停止镜像。")
+            return
+        }
+        healthTicks += 1
+        if healthTicks.isMultiple(of: 5) {
+            guard layout?.readLayout() != nil, AXIsProcessTrusted() else {
+                stop("显示器配置或辅助功能权限已变化。", error: true)
+                return
+            }
+            gatherer?.schedule()
+        }
+    }
+
+    func screenChanged() {
+        guard state.phase == .running else { return }
+        if layout?.readLayout()?.panel != active?.panel {
+            stop("检测到显示器重排，已恢复内置屏。", error: true)
+        }
+    }
+
+    func applicationChanged() {
+        guard state.phase == .running else { return }
+        overlays?.expedite()
+        gatherer?.schedule()
+    }
+
+    func processListChanged() {
+        guard state.phase == .running else { return }
+        overlays?.refreshOwners()
+    }
+
+    private func captureInterrupted(_ reason: String) {
+        let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+        if state.phase == .running, overlays?.preferQuietRecovery(frontmost: front, now: uptime) == true {
+            log.notice("截图或翻译期间镜像暂停，已还原单屏。")
+            pauseForTool()
+        } else { stop(reason, error: true) }
+    }
+
+    func pauseForTool() {
+        guard state.phase == .running else { return }
+        stop(report: false)
+        status?(.pausedForTool)
+    }
+
+    /// 通用且幂等的退出路径。任何一步都可被 SIGTERM、休眠或流错误打断。
+    func stop(_ message: String = "已恢复内置屏。", error: Bool = false,
+              report: Bool = true, quitting: Bool = false) {
+        // 拆除虚拟屏前保留指针的局部位置，暂停和退出时不把它送回启动按钮处。
+        let cursor = state.phase == .running ? CGEvent(source: nil)?.location : nil
+        guard state.beginRecovery() else { return }
+        startup?.cancel()
+        startup = nil
+        timeout?.cancel()
+        timeout = nil
+        stopTrial?.cancel()
+        stopTrial = nil
+        healthTimer?.cancel()
+        healthTimer = nil
+
+        // 顺序很重要。先释放输入和遮罩，再停止抓帧和还原原点。守护进程最后解除。
+        gatherer?.stop()
+        gatherer = nil
+        overlays?.close()
+        overlays = nil
+        fence?.remove()
+        fence = nil
+        canvas?.close()
+        canvas = nil
+        capture?.stop()
+        capture = nil
+        let physical = layout?.panel.id
+        let virtual = layout?.desktopID
+        layout?.restore(cursor: cursor)
+        layout = nil
+        active = nil
+        if let activity { ProcessInfo.processInfo.endActivity(activity) }
+        activity = nil
+        guardian?.stop()
+        guardian = nil
+        state.finishRecovery()
+
+        if !quitting, let physical, let virtual, virtual != 0 {
+            let ticket = state.generation
+            let verify = DispatchWorkItem { [weak self] in
+                guard let self, self.state.phase == .idle, self.state.generation == ticket else { return }
+                if (try? onlineDisplays().contains(virtual)) == true ||
+                    (CGDisplayIsActive(physical) == 1 && CGMainDisplayID() == virtual) {
+                    // 最后一道保险，退出进程使 .forAppOnly 的显示配置失效。
+                    log.error("虚拟显示器没有及时注销，退出进程。")
+                    NSApp.terminate(nil)
+                }
+            }
+            restoreCheck = verify
+            DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(2), execute: verify)
+        }
+        if error { log.error("\(message, privacy: .public)") }
+        if report { status?(.finished(message, error: error)) }
+    }
+}
