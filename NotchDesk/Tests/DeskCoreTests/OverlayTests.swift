@@ -43,13 +43,61 @@ final class OverlayTests: XCTestCase {
         XCTAssertEqual(evaluate([p, v]).selecting, [.weChat, .youdao])
     }
 
-    func testNoElevationForProtectedLevelsOrHiddenOverlays() {
+    func testNoElevationForMismatchedHighLevelsOrHiddenOverlays() {
         let virtualMask = CompanionWindow(family: .youdao, frame: virtual, level: 1000)
         for level in [1002, 1100, 2147483631] {
             XCTAssertNil(evaluate([virtualMask, .init(family: .youdao, frame: physical, level: level)]).coverLevel)
         }
         XCTAssertNil(evaluate([virtualMask, .init(family: .youdao, frame: physical, level: 1000, alpha: 0)]).coverLevel)
         XCTAssertNil(evaluate([virtualMask, .init(family: .youdao, frame: physical, level: 15)]).coverLevel)
+    }
+
+    func testYoudaoMaximumLevelPairMatchesObservedDualScreenSelector() {
+        let highest = Int(CGWindowLevelForKey(.maximumWindow))
+        let primary = CompanionWindow(family: .youdao, frame: virtual, level: highest,
+                                      ownerPID: 315, windowID: 21)
+        let secondary = CompanionWindow(family: .youdao, frame: physical, level: highest,
+                                        ownerPID: 315, windowID: 22)
+        let both = evaluate([secondary, primary])
+        XCTAssertEqual(both.coverLevel, highest)
+        XCTAssertEqual(both.duplicateID, 22)
+        XCTAssertEqual(both.selecting, [.youdao])
+        XCTAssertNil(evaluate([primary]).coverLevel)
+        XCTAssertNil(evaluate([secondary]).coverLevel)
+        XCTAssertEqual(evaluate([]), .idle)
+    }
+
+    func testMaximumOrderingRequiresTwoExactWindowsFromSameYoudaoProcess() {
+        let top = Int(CGWindowLevelForKey(.maximumWindow))
+        let main = CompanionWindow(family: .youdao, frame: virtual, level: top, ownerPID: 91, windowID: 11)
+        let bad: [CompanionWindow] = [
+            .init(family: .youdao, frame: physical, level: top, ownerPID: 92, windowID: 12),
+            .init(family: .youdao, frame: physical, level: top, ownerPID: 91, windowID: 11),
+            .init(family: .youdao, frame: physical, level: top, alpha: 0, ownerPID: 91, windowID: 12),
+            .init(family: .youdao, frame: physical.insetBy(dx: 15, dy: 12), level: top, ownerPID: 91, windowID: 12),
+            .init(family: .youdao, frame: virtual.union(physical), level: top, ownerPID: 91, windowID: 12),
+            .init(family: .weChat, frame: physical, level: top, ownerPID: 91, windowID: 12),
+            .init(family: .youdao, frame: physical, level: top - 1, ownerPID: 91, windowID: 12)
+        ]
+        for candidate in bad {
+            let result = evaluate([main, candidate])
+            XCTAssertNil(result.coverLevel)
+            XCTAssertNil(result.duplicateID)
+        }
+        let actual = CompanionWindow(family: .youdao, frame: physical, level: top, ownerPID: 91, windowID: 12)
+        XCTAssertNil(evaluate([main, actual, .init(family: .weChat, frame: physical, level: 100)]).coverLevel)
+    }
+
+    func testYoudaoOnLeftMonitorAndUnrelatedWeChatSelectionRetainsNormalLimit() {
+        let left = virtual.offsetBy(dx: -virtual.width, dy: 0)
+        let top = Int(CGWindowLevelForKey(.maximumWindow))
+        for tool in Companion.allCases {
+            let masks = [CompanionWindow(family: tool, frame: virtual, level: top, ownerPID: 92, windowID: 12),
+                         CompanionWindow(family: tool, frame: left, level: top, ownerPID: 92, windowID: 13)]
+            let state = OverlayPolicy.evaluate(masks, desktop: virtual, panel: left, normalLevel: 26, ceiling: 1002)
+            XCTAssertEqual(state.coverLevel, tool == .youdao ? top : nil)
+            XCTAssertEqual(state.duplicateID, tool == .youdao ? 13 : nil)
+        }
     }
 
     func testPopupToolbarAndWordLookupAreNeverRelocated() {

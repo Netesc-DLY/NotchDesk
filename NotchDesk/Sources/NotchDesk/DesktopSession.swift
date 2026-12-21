@@ -216,7 +216,8 @@ final class DesktopSession {
 
     func applicationChanged() {
         guard state.phase == .running else { return }
-        overlays?.expedite()
+        // 菜单栏应用可能在镜像运行后才启动。切换应用时也核对工具进程，避免沿用已退出的 PID。
+        overlays?.refreshOwners()
         gatherer?.schedule()
     }
 

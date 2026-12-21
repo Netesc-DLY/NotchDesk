@@ -224,6 +224,11 @@ final class MirrorCanvas {
         selecting = !policy.selecting.isEmpty
         let desired = policy.coverLevel ?? Self.normalLevel
         if window.level.rawValue != desired { window.level = .init(rawValue: desired) }
+        if policy.duplicateID != nil {
+            // 两份有道选区已在系统允许的最高应用层。让画布在同层排到物理副本前面。
+            // 窗口不可成为 key/main 且忽略鼠标，有道仍在虚拟主屏接收原生拖动和 Esc。
+            window.orderFrontRegardless()
+        }
     }
 
     func close() {

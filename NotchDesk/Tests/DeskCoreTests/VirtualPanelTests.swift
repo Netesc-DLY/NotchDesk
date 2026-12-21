@@ -147,7 +147,8 @@ final class VirtualPanelTests: XCTestCase {
         let layout = ActiveLayout(desktopID: id, panelID: id, desktop: halves.slice,
                                   panel: halves.remainder, appKitPanel: screen.frame, topInset: 0)
         let base = MirrorCanvas.normalLevel
-        let high = base + 8
+        let high = family == .youdao ? Int(CGWindowLevelForKey(.maximumWindow)) : base + 8
+        let expected = family == .youdao ? high : high + 1
         var last = OverlayPolicy.idle
         let monitor = OverlayMonitor(layout: layout, canvasID: canvas.windowID, baseLevel: base,
                                      ceiling: MirrorCanvas.overlayCeiling) { state in
@@ -177,12 +178,39 @@ final class VirtualPanelTests: XCTestCase {
         }
         monitor.expedite()
         for _ in 0..<60 {
-            if last.coverLevel == high + 1 { break }
+            if last.coverLevel == expected { break }
             try await Task.sleep(for: .milliseconds(25))
         }
-        guard last.selecting == [family], canvas.currentLevel == high + 1,
+        guard last.selecting == [family], canvas.currentLevel == expected,
               masks.allSatisfy({ $0.level.rawValue == high && !$0.isKeyWindow }) else {
             throw DeskError("模拟双屏遮罩隔离未生效，状态 \(last)，画布层级 \(canvas.currentLevel)。")
+        }
+        if family == .youdao {
+            let duplicate = CGWindowID(masks[1].windowNumber)
+            XCTAssertEqual(last.duplicateID, duplicate)
+            func mirrorAboveDuplicate() -> Bool {
+                let info = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
+                                                       kCGNullWindowID) as? [[String: Any]] ?? []
+                let ids = info.compactMap { $0[kCGWindowNumber as String] as? CGWindowID }
+                guard let ours = ids.firstIndex(of: canvas.windowID), let theirs = ids.firstIndex(of: duplicate)
+                else { return false }
+                return ours < theirs
+            }
+            for _ in 0..<40 {
+                if mirrorAboveDuplicate() { break }
+                try await Task.sleep(for: .milliseconds(15))
+            }
+            XCTAssertTrue(mirrorAboveDuplicate())
+            // 模拟截图工具将已有窗口再次置顶。ID 与层级不变，仍需恢复前后顺序。
+            masks[1].orderFrontRegardless()
+            CATransaction.flush()
+            monitor.expedite()
+            for _ in 0..<60 {
+                try await Task.sleep(for: .milliseconds(20))
+                if mirrorAboveDuplicate() { break }
+            }
+            XCTAssertTrue(mirrorAboveDuplicate())
+            print("NDYoudao same-level mirror order and reordering verified at \(expected)")
         }
         masks[1].orderOut(nil)
         monitor.expedite()
@@ -193,6 +221,7 @@ final class VirtualPanelTests: XCTestCase {
         guard last.selecting == [family], canvas.currentLevel == base else {
             throw DeskError("移除重复截图层后，画布未恢复。")
         }
+        XCTAssertNil(last.duplicateID)
         masks[0].orderOut(nil)
         for _ in 0..<60 {
             if last == .idle { break }

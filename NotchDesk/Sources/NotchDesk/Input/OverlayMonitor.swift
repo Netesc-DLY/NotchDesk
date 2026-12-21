@@ -44,7 +44,8 @@ final class OverlayMonitor: @unchecked Sendable {
                 owners[running.processIdentifier] = family
             }
         }
-        replaceOwners(owners)
+        if snapshot.withLock({ $0.owners }) == owners { expedite() }
+        else { replaceOwners(owners) }
     }
 
     func replaceOwners(_ owners: [pid_t: Companion]) {
@@ -67,12 +68,14 @@ final class OverlayMonitor: @unchecked Sendable {
             }
             if self.timer == nil {
                 let timer = DispatchSource.makeTimerSource(queue: self.queue)
-                timer.schedule(deadline: .now() + .milliseconds(100), repeating: .milliseconds(160),
-                               leeway: .milliseconds(25))
                 timer.setEventHandler { [weak self] in self?.inspect(force: false) }
                 self.timer = timer
                 timer.resume()
             }
+            let youdao = self.snapshot.withLock { $0.owners.values.contains(.youdao) }
+            let interval = youdao ? 65 : 160
+            self.timer?.schedule(deadline: .now() + .milliseconds(interval),
+                                 repeating: .milliseconds(interval), leeway: .milliseconds(10))
             self.inspect(force: true)
         }
     }
@@ -102,25 +105,42 @@ final class OverlayMonitor: @unchecked Sendable {
         lastIDs = ids
         nextRefresh = now + (policy.selecting.isEmpty ? 1.2 : 0.32)
         guard let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
-                                                       kCGNullWindowID) as? [[String: Any]] else { return }
-        let selected = windows.compactMap { info -> CompanionWindow? in
+                                                       kCGNullWindowID) as? [[String: Any]] else {
+            // 无法重新确认候选遮罩时，不能让镜像永久停留在最高层。
+            lastIDs = nil
+            publish(.idle, generation: ticket)
+            return
+        }
+        // WindowServer 按从前到后返回可见窗口。仅在有道的副本重新排到画布之前时补一次置前。
+        var canvasIndex: Int?
+        var selected = [CompanionWindow]()
+        var positions = [CGWindowID: Int]()
+        for (index, info) in windows.enumerated() {
+            guard let number = info[kCGWindowNumber as String] as? CGWindowID else { continue }
+            if number == canvasID {
+                canvasIndex = index
+                continue
+            }
             guard let pid = info[kCGWindowOwnerPID as String] as? Int32,
                   let family = owners[pid], let level = info[kCGWindowLayer as String] as? Int,
-                  (info[kCGWindowNumber as String] as? UInt32) != canvasID,
                   level > 0, let bounds = info[kCGWindowBounds as String] as? [String: Any],
-                  let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary) else { return nil }
+                  let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary) else { continue }
             let alpha = (info[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1
-            return CompanionWindow(family: family, frame: frame, level: level, alpha: alpha)
+            positions[number] = index
+            selected.append(CompanionWindow(family: family, frame: frame, level: level, alpha: alpha,
+                                            ownerPID: pid, windowID: number))
         }
         let result = OverlayPolicy.evaluate(selected, desktop: layout.desktop, panel: layout.panel,
                                              normalLevel: baseLevel, ceiling: ceiling)
-        publish(result, generation: ticket)
+        let duplicateIndex = result.duplicateID.flatMap { positions[$0] }
+        let obscured = (duplicateIndex ?? Int.max) < (canvasIndex ?? 0)
+        publish(result, generation: ticket, reorder: obscured)
     }
 
-    private func publish(_ result: OverlayPolicy, generation: UInt64) {
+    private func publish(_ result: OverlayPolicy, generation: UInt64, reorder: Bool = false) {
         let now = uptime
         let changed = snapshot.withLock { s -> Bool in
-            guard s.active, s.generation == generation, s.policy != result else { return false }
+            guard s.active, s.generation == generation, s.policy != result || reorder else { return false }
             if !s.policy.selecting.isEmpty && result.selecting.isEmpty { s.selectionEnded = now }
             s.policy = result
             return true
