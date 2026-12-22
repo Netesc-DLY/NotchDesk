@@ -27,6 +27,13 @@ final class RenderingTests: XCTestCase {
             XCTAssertFalse(config.captureMicrophone)
             XCTAssertTrue(config.showsCursor)
             XCTAssertLessThanOrEqual(config.queueDepth, 4)
+            let saving = CapturePlan(id: 0, format: format, hz: hz).configuration(limit: 60)
+            XCTAssertEqual(saving.minimumFrameInterval, hz == 120 ? CMTime(value: 1, timescale: 60) : .zero)
+            XCTAssertEqual(saving.width, config.width)
+            XCTAssertEqual(saving.height, config.height)
+            XCTAssertFalse(saving.capturesAudio)
+            XCTAssertFalse(saving.captureMicrophone)
+            XCTAssertTrue(saving.showsCursor)
         }
     }
 
@@ -48,6 +55,30 @@ final class RenderingTests: XCTestCase {
         XCTAssertFalse(w.canBecomeMain)
         XCTAssertFalse(w.canBecomeKey)
         XCTAssertFalse(w.isVisible)
+    }
+
+    @MainActor func testHiddenCanvasPlacementForEveryCornerAndFallback() {
+        let size = CGSize(width: 1512, height: 982)
+        let w = PanelWindow(contentRect: CGRect(origin: .zero, size: size),
+                            styleMask: .borderless, backing: .buffered, defer: true)
+        w.isReleasedWhenClosed = false
+        w.ignoresMouseEvents = true
+        defer { w.close() }
+        for corner in DesktopCorner.allCases {
+            let actions = Dictionary(uniqueKeysWithValues: DesktopCorner.allCases.map {
+                ($0, $0 == corner ? 0 : 2)
+            })
+            let layout = CornerLayout(actions: actions)
+            XCTAssertEqual(layout.preferred, corner)
+            for offset in layout.candidates(size: size) {
+                let frame = DesktopGeometry.appKitRect(quartz: CGRect(origin: offset, size: size),
+                                                       mainHeight: size.height)
+                w.setFrame(frame, display: false)
+                XCTAssertEqual(w.frame, frame)
+                XCTAssertTrue(w.ignoresMouseEvents)
+                XCTAssertFalse(w.isVisible)
+            }
+        }
     }
 
     private func makePixels(width: Int, height: Int) throws -> CVPixelBuffer {
@@ -147,6 +178,23 @@ final class RenderingTests: XCTestCase {
         sink.close()
     }
 
+    @MainActor func testIdleAfterBriefPauseKeepsTheLastUsableFrameWithoutReplayingIt() async throws {
+        let sample = try makeSample(makePixels(width: 64, height: 32))
+        let count = OSAllocatedUnfairLock(initialState: 0)
+        let sink = StreamSink(pixels: CGSize(width: 64, height: 32),
+                              frame: { _ in count.withLock { $0 += 1 } }, failure: { XCTFail($0) })
+        defer { sink.close() }
+        for status in [SCFrameStatus.complete, .suspended, .idle, .idle] {
+            try mark(sample, status)
+            sink.accept(sample, type: .screen)
+        }
+        try await Task.sleep(for: .milliseconds(430))
+        XCTAssertEqual(count.withLock { $0 }, 1)
+        try mark(sample, .complete)
+        sink.accept(sample, type: .screen)
+        XCTAssertEqual(count.withLock { $0 }, 2)
+    }
+
     @MainActor func testSuspensionHasDeadlineAndCloseCancelsPendingFailure() async throws {
         let sample = try makeSample(makePixels(width: 64, height: 32))
         let failed = expectation(description: "只报告一次持续暂停")
@@ -159,6 +207,8 @@ final class RenderingTests: XCTestCase {
         closed.accept(sample, type: .screen)
         closed.close()
         for _ in 0..<6 { first.accept(sample, type: .screen) }
+        try mark(sample, .idle)
+        first.accept(sample, type: .screen) // 从未收到可用画面，idle 不能取消超时保护。
         await fulfillment(of: [failed], timeout: 1.5)
         try mark(sample, .complete)
         first.accept(sample, type: .screen)
@@ -167,6 +217,47 @@ final class RenderingTests: XCTestCase {
     func testDimensionMismatchFailsBeforeRendering() throws {
         let image = try makePixels(width: 300, height: 200)
         XCTAssertThrowsError(try SurfaceFrame(buffer: image, pixels: CGSize(width: 150, height: 100)))
+    }
+
+    @MainActor func testBurstThroughSampleReceiverAndMetalDrawsOnlyNewestImage() throws {
+        let width = 3024
+        let height = 1964
+        let size = CGSize(width: width, height: height)
+        let queue = OSAllocatedUnfairLock(initialState: Submission<SurfaceFrame>())
+        let sink = StreamSink(pixels: size, frame: { frame in
+            queue.withLock { _ = $0.submit(frame, at: uptime) }
+        }, failure: { XCTFail($0) })
+        defer { sink.close() }
+        let pipe = try MetalPipe()
+        let output = try pipe.offscreen(size, storage: .shared)
+        let images = try (0..<2).map { number -> CMSampleBuffer in
+            let buffer = try makePixels(width: width, height: height)
+            XCTAssertEqual(CVPixelBufferLockBaseAddress(buffer, []), kCVReturnSuccess)
+            let base = try XCTUnwrap(CVPixelBufferGetBaseAddress(buffer))
+            memset(base, number == 0 ? 0x32 : 0xa7, CVPixelBufferGetBytesPerRow(buffer) * height)
+            CVPixelBufferUnlockBaseAddress(buffer, [])
+            let sample = try makeSample(buffer)
+            try mark(sample, .complete)
+            return sample
+        }
+        // 模拟 drawable 暂不可用。连续送入 120 个合成样本，只应映射并绘制最后的内容。
+        for i in 0..<120 { sink.accept(images[i % 2], type: .screen) }
+        XCTAssertEqual(queue.withLock { $0.opened() }, .draw)
+        let job = try XCTUnwrap(queue.withLock { $0.takeWhenDrawableReady() })
+        XCTAssertEqual(job.sequence, 120)
+        XCTAssertTrue(job.frame.buffer === CMSampleBufferGetImageBuffer(images[1]))
+        let command = try pipe.encode(job.frame, to: output)
+        command.commit()
+        command.waitUntilCompleted()
+        XCTAssertEqual(command.status, .completed)
+        var pixel: UInt32 = 0
+        output.getBytes(&pixel, bytesPerRow: 4,
+                        from: MTLRegionMake2D(width - 1, height - 1, 1, 1), mipmapLevel: 0)
+        // 桌面片元保留源 RGB 并强制输出不透明，避免物理桌面透出。
+        XCTAssertEqual(pixel, 0xffa7a7a7)
+        XCTAssertEqual(queue.withLock { $0.gpuCompleted() }, .none)
+        XCTAssertNil(queue.withLock { $0.takeWhenDrawableReady() })
+        queue.withLock { $0.close() }
     }
 
     // 只在测试中写合成图和回读 GPU 输出，绝不访问真实屏幕图像。

@@ -12,7 +12,7 @@ struct CapturePlan {
     let format: RetinaSize
     let hz: Int
 
-    func configuration() -> SCStreamConfiguration {
+    func configuration(limit: Int? = nil) -> SCStreamConfiguration {
         let c = SCStreamConfiguration()
         c.width = Int(format.pixels.width)
         c.height = Int(format.pixels.height)
@@ -20,8 +20,8 @@ struct CapturePlan {
         c.captureResolution = .best
         c.captureDynamicRange = .SDR
         c.colorSpaceName = CGColorSpace.sRGB
-        // 虚拟显示器已经指定 60/120 Hz，以实际刷新为准，避免两道帧率限制相互错过。
-        c.minimumFrameInterval = .zero
+        // 仅在 120 Hz 桌面节能时限制采集。正常跟随虚拟屏，避免重复限帧。
+        c.minimumFrameInterval = limit == 60 && hz > 60 ? CMTime(value: 1, timescale: 60) : .zero
         c.queueDepth = 4
         c.showsCursor = true
         c.showMouseClicks = false
@@ -64,6 +64,7 @@ struct CapturePlan {
 final class StreamSink: NSObject, SCStreamDelegate, SCStreamOutput, @unchecked Sendable {
     private struct State {
         var ended = false
+        var hasImage = false
         var suspension: UInt64?
         var generation: UInt64 = 0
     }
@@ -128,7 +129,13 @@ final class StreamSink: NSObject, SCStreamDelegate, SCStreamOutput, @unchecked S
     func accept(_ sample: CMSampleBuffer, type: SCStreamOutputType) {
         guard type == .screen, sample.isValid, let status = Self.status(of: sample) else { return }
         switch status {
-        case .idle: return
+        case .idle:
+            // 截图或切换采集间隔后，静止桌面可能直接恢复 idle，而不会再发完整帧。
+            // 仅在已有可用画面时解除短暂停顿，不把 idle 当作首帧或新呈现。
+            state.withLock { current in
+                if current.hasImage { current.suspension = nil }
+            }
+            return
         case .started: if CMSampleBufferGetImageBuffer(sample) == nil { return }
         case .complete: break
         case .suspended:
@@ -143,6 +150,7 @@ final class StreamSink: NSObject, SCStreamDelegate, SCStreamOutput, @unchecked S
             let incoming = try SurfaceFrame(sample: sample, pixels: pixels)
             // 采集队列直接投递到渲染器的单槽邮箱，无需等待主线程。
             let active = state.withLock { current in
+                current.hasImage = true
                 current.suspension = nil
                 return !current.ended
             }
@@ -153,17 +161,19 @@ final class StreamSink: NSObject, SCStreamDelegate, SCStreamOutput, @unchecked S
 
 @MainActor
 final class DesktopCapture {
+    private let plan: CapturePlan
     private let stream: SCStream
     private let sink: StreamSink
     private let samples = DispatchQueue(label: "local.NotchDesk.frames", qos: .userInteractive)
     private var closed = false
 
-    init(plan: CapturePlan, filter: SCContentFilter,
+    init(plan: CapturePlan, filter: SCContentFilter, limit: Int? = nil,
          frame: @escaping @Sendable (SurfaceFrame) -> Void,
          failure: @escaping @MainActor (String) -> Void) throws {
+        self.plan = plan
         let receiver = StreamSink(pixels: plan.format.pixels, frame: frame, failure: failure)
         sink = receiver
-        stream = SCStream(filter: filter, configuration: plan.configuration(), delegate: receiver)
+        stream = SCStream(filter: filter, configuration: plan.configuration(limit: limit), delegate: receiver)
         try stream.addStreamOutput(receiver, type: .screen, sampleHandlerQueue: samples)
     }
 
@@ -174,6 +184,12 @@ final class DesktopCapture {
             try? await stream.stopCapture()
             throw CancellationError()
         }
+    }
+
+    func setCaptureLimit(_ limit: Int) async throws {
+        guard !closed else { throw CancellationError() }
+        try await stream.updateConfiguration(plan.configuration(limit: limit))
+        guard !closed else { throw CancellationError() }
     }
 
     func stop() {

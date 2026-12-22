@@ -52,11 +52,11 @@ final class PointerFence {
         _ = CGAssociateMouseAndMouseCursorPosition(1)
     }
 
-    func check() -> Bool {
+    func checkedPosition() -> CGPoint? {
         guard let port, CGEvent.tapIsEnabled(tap: port),
-              let boundary, let current = CGEvent(source: nil)?.location else { return false }
-        if !boundary.rect.contains(current) { return warp(boundary.lastValid) }
-        return true
+              let boundary, let current = CGEvent(source: nil)?.location else { return nil }
+        if !boundary.rect.contains(current) { return warp(boundary.lastValid) ? boundary.lastValid : nil }
+        return current
     }
 
     private func warp(_ point: CGPoint) -> Bool {

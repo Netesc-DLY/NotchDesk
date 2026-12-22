@@ -8,7 +8,13 @@
 
 真正切主屏前先检查权限、Metal 管线、独立守护进程及未锁定的事件监视器。再通过 `SCScreenshotManager.captureSampleBuffer` 只取虚拟屏的一帧，在内存中验证 IOSurface 和离屏 GPU 绘制。不会写图片文件。
 
-`DesktopLayout` 在同一个 CoreGraphics 事务里请求虚拟屏 `(0, 0)`，内置屏 `(1512, 982)`。系统可能[调整申请的坐标](https://developer.apple.com/documentation/coregraphics/cgconfiguredisplayorigin%28_%3A_%3A_%3A_%3A%29)，必要时重试左右相邻。只提交 `.forAppOnly`，不写永久布局。随后回读 `CGMainDisplayID()`、两块屏的实际边界、镜像状态、模式及 AppKit 屏幕位置，拒绝重叠或身份错配。顶部可用空间连续稳定后，用不显示的标准标题栏窗口分别检查屏幕两侧。
+`DesktopLayout` 在同一个 CoreGraphics 事务里请求虚拟屏 `(0, 0)`，内置屏优先接到空闲触发角。例如右上角空闲时，14 英寸默认模式选用 `(1512, -982)`。系统可能[调整申请的坐标](https://developer.apple.com/documentation/coregraphics/cgconfiguredisplayorigin%28_%3A_%3A_%3A_%3A%29)，必要时改用 8 点短边，再按触发角设置选择相邻边。只提交 `.forAppOnly`，不写永久布局。随后回读 `CGMainDisplayID()`、两块屏的实际边界、镜像状态、模式及 AppKit 屏幕位置，拒绝重叠或身份错配。顶部可用空间连续稳定后，用不显示的标准标题栏窗口分别检查屏幕两侧。
+
+### 触发角与快速备忘录
+
+应用通过 CFPreferences 只读 Dock 的四项触发角动作。Sequoia 上本机的快速备忘录动作为 14，未报告右下角偏好时仍保守地避开该角。先选空闲角，其次选择其他已配置的角，最后才考虑快速备忘录。若 WindowServer 把屏幕吸附到快速备忘录所在位置，就尝试下一种布局。实际接点以读取的两块屏幕边界为准。不会改 Dock 偏好或重启 Dock。
+
+运行中，QuickNoteCheck 复用 400 毫秒健康检查已有的光标位置。只有指针停在明确设置为快速备忘录的角上、没有按住鼠标且没有工具框选时，才异步检查系统浮窗。只匹配 LinkedNotesUIService 的非透明正层级窗口，确认它靠近虚拟主屏的目标角，排除物理副本。每次停留最多三次，移开、暂停或退出时取消未完成的检查。识别依据是本机 254 × 254 点的系统浮窗，允许尺寸变化。没有额外截图，也不读取笔记。系统更新后可能无法识别，所以未找到时只提示“未确认”。这个诊断不会替用户触发系统动作。
 
 ## 2. 三种坐标
 
@@ -31,12 +37,18 @@
   → 全屏三角形 → 内置屏 MTKView
 ```
 
-- 过滤器按虚拟屏 ID 建立，包含整个虚拟桌面和菜单栏。找不到目标时终止。只处理带图像的完整帧或有效开始帧，忽略 idle。空白、停止、GPU 失败立即进入恢复路径。`.suspended` 允许 350 毫秒恢复，重复通知不会续期，迟到的回调无法中断新一轮会话。参见 [Apple 的 ScreenCaptureKit 示例](https://developer.apple.com/documentation/screencapturekit/capturing-screen-content-in-macos)。
-- 抓帧队列深度为 4。[minimumFrameInterval](https://developer.apple.com/documentation/screencapturekit/scstreamconfiguration/minimumframeinterval) 设为 `.zero`。`MTKView` 暂停自己的定时绘制，有新帧时才投递。采集回调在单个待绘位置更新图像引用。独立渲染队列完成 [nextDrawable()](https://developer.apple.com/documentation/quartzcore/cametallayer/nextdrawable%28%29) 的等待后才取最新样本。稳态绘制无需等待 AppKit 主线程。
+- 过滤器按虚拟屏 ID 建立，包含整个虚拟桌面和菜单栏。找不到目标时终止。只绘制带图像的完整帧或有效开始帧。空白、停止、GPU 失败立即进入恢复路径。`.suspended` 允许 350 毫秒恢复，重复通知不会续期，迟到的回调无法中断新一轮会话。参见 [Apple 的 ScreenCaptureKit 示例](https://developer.apple.com/documentation/screencapturekit/capturing-screen-content-in-macos)。
+- 抓帧队列深度为 4。[minimumFrameInterval](https://developer.apple.com/documentation/screencapturekit/scstreamconfiguration/minimumframeinterval) 通常为 `.zero`。`MTKView` 暂停自己的定时绘制，有新帧时才投递。采集回调在单个待绘位置更新图像引用。独立渲染队列完成 [nextDrawable()](https://developer.apple.com/documentation/quartzcore/cametallayer/nextdrawable%28%29) 的等待后才取最新样本。稳态绘制无需等待 AppKit 主线程。
 - 最多两条 GPU 命令在途。GPU 完成就释放提交名额，呈现回调负责确认首帧、统计和识别跳帧。若静止桌面的最后一帧被跳过且没有更新的输入，最多补交三次。首帧确认呈现后，窗口和图层才设成不透明，鼠标边界才启用。
 - 低延迟模式默认使用两个 drawable 并关闭 `displaySyncEnabled`。遇到撕裂可改为垂直同步和三个 drawable。物理屏以有效的 [presentedTime](https://developer.apple.com/documentation/metal/mtldrawable/presentedtime) 统计送显，跳过的画面不计入。菜单打开时读取环形缓存中最近两秒的时间戳，没有每帧刷新的状态栏文字。
 - [CVMetalTextureCacheCreateTextureFromImage](https://developer.apple.com/documentation/corevideo/cvmetaltexturecachecreatetexturefromimage%28_%3A_%3A_%3A_%3A_%3A_%3A_%3A_%3A_%3A%29) 创建纹理后检查 IOSurface ID。命令缓冲完成回调持有 CVPixelBuffer、IOSurface 和 CVMetalTexture，避免缓冲池过早复用。只有测试会写合成像素和读回 GPU 输出。
 - 没有新内容的静态桌面可持续空闲。若已提交新内容但超过 2.5 秒未呈现，或指针连续运动超过约 4 秒而无画面更新，会停止镜像。两个阈值用于保护可操作性，并非延迟指标。
+
+### 速率与空闲状态
+
+自动模式用内置屏支持的 120 或 60 Hz 创建虚拟桌面。120 Hz 模式下，低电量模式、较高或严重热压力会将 minimumFrameInterval 改为 1/60 秒。退出这些状态恢复为零。两秒复核一次，使用原流的 [updateConfiguration](https://developer.apple.com/videos/play/wwdc2022/10155/) 更新配置，全程保持屏幕 ID、窗口和指针位置。串行处理配置请求，失败时仍使用原来的采集速率，30 秒后可重试。固定 120 Hz 和 60 Hz 不自动调整。
+
+系统将[无画面变化](https://developer.apple.com/documentation/screencapturekit/scframestatus/idle)和[更新暂停](https://developer.apple.com/documentation/screencapturekit/scframestatus/suspended)区分为两种状态。已收到有效画面后，如果暂停后回到了空闲，撤销短暂停顿的超时检查并保留当前图像。空闲通知从不充当首帧，不增加帧计数。持续暂停、空白或停止仍走恢复路径。
 
 ## 4. 窗口与输入
 
@@ -63,6 +75,12 @@
 3. `Lifetime` 使用 DispatchSourceSignal 处理 SIGTERM、SIGINT 和 SIGHUP，监听系统休眠、显示器睡眠、切换登录会话及关机。AppKit 的退出回调也调用同一套清理。主线程操作有会话编号保护，迟到的帧或流错误不会误关下一轮会话。
 4. 撤销迁移任务和鼠标限制，隐藏画布，异步停止流，显式恢复内置屏原点，释放私有显示对象并还原光标。即使还原事务失败也会注销虚拟屏。最后才解除守护。Sequoia 可能对已注销 ID 的 `CGDisplayIsOnline` 返回 -1，因此用 `CGGetOnlineDisplayList` 核验。若仍残留，程序会退出以结束仅限应用的显示配置。
 5. 强杀、崩溃等状况无法执行 Swift 清理。此时依靠进程销毁释放临时显示对象和仅限应用的配置。WindowServer 或系统级故障不在进程的控制范围内。
+
+### 试运行与恢复
+
+首帧呈现并成功启用鼠标保护后开始 15 秒倒计时。主屏下方的[非激活式面板](https://developer.apple.com/documentation/appkit/nswindow/stylemask-swift.struct/nonactivatingpanel)不接收键盘焦点，提供“立即恢复”和“继续使用”。菜单栏和运行面板调用同一套动作。只有会话仍在运行且未过单调时钟截止时间才可取消倒计时。保留时不重建流和屏幕，旧回调受会话代次和倒计时状态双重约束。暂停试运行后再恢复会重新计时。
+
+常规运行时，隐藏或最小化面板会撤销界面刷新计时器。菜单打开时从环形缓冲读取数据，运行面板可见时每秒更新。启动时只通过 UserDefaults 读取刷新率、低延迟和自动移入普通窗口三个偏好，不恢复镜像、权限、试运行、窗口或指针状态。
 
 ## 7. Info.plist 和隐私
 

@@ -18,6 +18,13 @@ final class DesktopSession {
     private var startup: Task<Void, Never>?
     private var timeout: DispatchWorkItem?
     private var stopTrial: DispatchWorkItem?
+    private var trialWindow = TrialWindow()
+    private var options = DesktopOptions()
+    private var modeHz = 60
+    private var rate = RateControl(initial: 60)
+    private var rateTask: Task<Void, Never>?
+    private var runBegan: TimeInterval = 0
+    private var startedStream = false
     private var healthTimer: DispatchSourceTimer?
     private var guardian: GuardianLink?
     private var layout: DesktopLayout?
@@ -27,20 +34,44 @@ final class DesktopSession {
     private var fence: PointerFence?
     private var gatherer: WindowGatherer?
     private var overlays: OverlayMonitor?
+    private var noteCheck: QuickNoteCheck?
+    var activeCorners: CornerLayout? { layout?.corners }
     private var activity: NSObjectProtocol?
     private var healthTicks = 0
     private var restoreCheck: DispatchWorkItem?
     var status: ((Status) -> Void)?
     var busy: Bool { state.phase != .idle }
-    var displayStats: String? {
-        guard state.phase == .running, let stats = canvas?.presenter.recent else { return nil }
-        if stats.inputFPS == 0 && stats.outputFPS == 0 { return "近 2 秒无新画面" }
-        return String(format: "近 2 秒   采集 %.0f  ·  呈现 %.0f fps  ·  中位耗时 %.1f ms",
-                      stats.inputFPS, stats.outputFPS, stats.medianMS)
+
+    static var powerSaving: Bool {
+        let system = ProcessInfo.processInfo
+        return system.isLowPowerModeEnabled || system.thermalState == .serious || system.thermalState == .critical
     }
 
-    func start(hz: Int, trial: Bool, lowLatency: Bool = true) {
+    var snapshot: DesktopReadout? {
+        guard state.phase == .running, let presenter = canvas?.presenter, let active else { return nil }
+        let s = presenter.recent
+        let now = uptime
+        return DesktopReadout(hz: modeHz, limit: rate.applied, failedRateChange: rate.failed,
+                              elapsed: max(0, Int(now - runBegan)), remaining: trialWindow.remaining(at: now),
+                              input: s.inputFPS, output: s.outputFPS, median: s.medianMS, p95: s.p95MS,
+                              tool: overlays?.policy.selecting.first?.rawValue,
+                              reserved: Int(active.topInset), physical: active.panel, desktop: active.desktop,
+                              noteCheck: noteCheck?.result)
+    }
+
+    @discardableResult func keepRunning() -> Bool {
+        guard state.phase == .running, trialWindow.keep(at: uptime) else { return false }
+        // 保留当前虚拟屏、画面流、指针和窗口位置。取消的试用回调还有状态与代次双重校验。
+        stopTrial?.cancel()
+        stopTrial = nil
+        return true
+    }
+
+    func start(hz: Int, trial: Bool, options: DesktopOptions) {
         guard let ticket = state.begin() else { return }
+        self.options = options
+        modeHz = hz
+        rate = RateControl(initial: options.refresh.capture(mode: hz, powerSaving: Self.powerSaving))
         restoreCheck?.cancel()
         restoreCheck = nil
         let failed: (String) -> Void = { [weak self] message in
@@ -94,13 +125,13 @@ final class DesktopSession {
                 let filter = try await plan.filter()
                 try self.check(ticket)
                 let output = try MirrorCanvas(layout: arrangement, pixels: panel.format.pixels,
-                                              renderer: pipe, hz: hz, lowLatency: lowLatency, failure: failed)
+                                              renderer: pipe, hz: hz, lowLatency: options.lowLatency, failure: failed)
                 self.canvas = output
                 // 真正收到 drawable 的 presented 回调之后才限制光标。
                 output.firstPresented = { [weak self] in
                     self?.finishStartup(ticket: ticket, panel: panel, hz: hz, trial: trial)
                 }
-                let stream = try DesktopCapture(plan: plan, filter: filter,
+                let stream = try DesktopCapture(plan: plan, filter: filter, limit: self.rate.applied,
                                                  frame: { [presenter = output.presenter] in presenter.submit($0) },
                                                  failure: { [weak self] reason in
                     guard let self, self.state.accepts(ticket) else { return }
@@ -109,6 +140,7 @@ final class DesktopSession {
                 self.capture = stream
                 try await stream.start()
                 try self.check(ticket)
+                self.startedStream = true
             } catch {
                 // 已经恢复的旧任务即使稍后返回，也不会触碰新一轮资源。
                 if !Task.isCancelled { failed(error.localizedDescription) }
@@ -158,9 +190,14 @@ final class DesktopSession {
         }
         overlays = monitorTools
         monitorTools.refreshOwners()
-        let mover = WindowGatherer(active, overlays: monitorTools)
-        gatherer = mover
-        mover.schedule()
+        if let corners = layout?.corners, corners.actions.values.contains(14) {
+            noteCheck = QuickNoteCheck(desktop: active.desktop, preferences: corners)
+        }
+        if options.gatherWindows {
+            let mover = WindowGatherer(active, overlays: monitorTools)
+            gatherer = mover
+            mover.schedule()
+        }
         healthTicks = 0
         let monitor = DispatchSource.makeTimerSource(queue: .main)
         monitor.schedule(deadline: .now() + .milliseconds(400),
@@ -171,9 +208,11 @@ final class DesktopSession {
         }
         healthTimer = monitor
         monitor.resume()
+        runBegan = uptime
         if trial {
+            trialWindow.start(at: runBegan)
             let stop = DispatchWorkItem { [weak self] in
-                guard let self, self.state.accepts(ticket) else { return }
+                guard let self, self.state.accepts(ticket), self.trialWindow.running else { return }
                 let result = self.canvas?.presenter.summary ?? "未收到画面"
                 self.stop("已恢复内置屏。\(result)。")
             }
@@ -189,7 +228,7 @@ final class DesktopSession {
               CGMainDisplayID() == active.desktopID,
               CGDisplayBounds(active.panelID) == active.panel,
               CGDisplayBounds(active.desktopID) == active.desktop,
-              fence?.check() == true else {
+              let point = fence?.checkedPosition() else {
             stop("显示布局或输入状态已改变，镜像已停止。", error: true)
             return
         }
@@ -198,12 +237,32 @@ final class DesktopSession {
             return
         }
         healthTicks += 1
+        if let noteCheck {
+            let available = overlays?.policy.selecting.isEmpty == true && NSEvent.pressedMouseButtons == 0
+            noteCheck.sample(available ? point : nil)
+        }
         if healthTicks.isMultiple(of: 5) {
             guard layout?.readLayout() != nil, AXIsProcessTrusted() else {
                 stop("显示器配置或辅助功能权限已变化。", error: true)
                 return
             }
+            adjustCaptureRate()
             gatherer?.schedule()
+        }
+    }
+
+    private func adjustCaptureRate() {
+        guard startedStream, let capture, options.refresh == .automatic else { return }
+        let target = options.refresh.capture(mode: modeHz, powerSaving: Self.powerSaving)
+        guard rate.request(target, at: uptime) else { return }
+        let ticket = state.generation
+        rateTask = Task { @MainActor [weak self] in
+            let success: Bool
+            do { try await capture.setCaptureLimit(target); success = true }
+            catch { success = false }
+            guard let self, !Task.isCancelled, self.state.accepts(ticket), self.capture === capture else { return }
+            self.rate.finish(target, success: success, at: uptime)
+            self.rateTask = nil
         }
     }
 
@@ -252,12 +311,18 @@ final class DesktopSession {
         timeout = nil
         stopTrial?.cancel()
         stopTrial = nil
+        trialWindow.clear()
+        rateTask?.cancel()
+        rateTask = nil
+        startedStream = false
         healthTimer?.cancel()
         healthTimer = nil
 
         // 顺序很重要。先释放输入和遮罩，再停止抓帧和还原原点。守护进程最后解除。
         gatherer?.stop()
         gatherer = nil
+        noteCheck?.sample(nil)
+        noteCheck = nil
         overlays?.close()
         overlays = nil
         fence?.remove()

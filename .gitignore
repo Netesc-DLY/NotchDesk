@@ -4,6 +4,10 @@
 
 ## User settings
 xcuserdata/
+.DS_Store
+.swiftpm/
+DerivedData/
+*.xcresult
 
 ## Obj-C/Swift specific
 *.hmap

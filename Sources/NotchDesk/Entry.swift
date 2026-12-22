@@ -1,6 +1,7 @@
 import AppKit
 #if SWIFT_PACKAGE
 import DisplayBridge
+import DeskCore
 #endif
 
 @main
@@ -26,8 +27,18 @@ enum Entry {
                 _ = try MetalPipe()
                 guard NDVirtualScreen.isAvailable else { throw DeskError("虚拟屏私有接口缺失。") }
                 let f = panel.format
+                let preferences = DockCorners.read()
+                let options = DesktopOptions.read(.standard)
+                let mode = options.refresh.mode(maxFPS: panel.maxFPS)
+                let limit = options.refresh.capture(mode: mode, powerSaving: DesktopSession.powerSaving)
                 print("HiDPI \(Int(f.points.width))×\(Int(f.points.height)) pt / \(Int(f.pixels.width))×\(Int(f.pixels.height)) px · max \(panel.maxFPS) Hz")
                 print("CGVirtualDisplay API ✓  Metal pipeline ✓")
+                print("虚拟桌面计划 \(mode) Hz · 采集上限 \(limit) fps")
+                let notes = DesktopCorner.allCases.filter { preferences.actions[$0] == 14 }
+                if !notes.isEmpty { print("快速备忘录 · " + notes.map(\.title).joined(separator: "、")) }
+                if let offset = preferences.candidates(size: f.points).first {
+                    print("预计接点 · \(preferences.preferred.title) (\(Int(offset.x)), \(Int(offset.y)))")
+                }
                 print("只读检查完成。未创建屏幕、申请权限或抓取画面。")
                 exit(0)
             } catch {

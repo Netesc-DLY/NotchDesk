@@ -21,6 +21,7 @@ final class PanelTests: XCTestCase {
 
     @MainActor func testCannotStartWithoutBothPermissionsAndValidPanel() {
         let model = PanelModel()
+        model.supports120 = true
         XCTAssertEqual(model.hz, 120)
         XCTAssertFalse(model.unlocked)
         model.allowedScreen = true
@@ -40,6 +41,7 @@ final class PanelTests: XCTestCase {
             model.hardware = "1512 × 982 点  ·  3024 × 1964 像素"
             model.canStart = true
             model.supports120 = true
+            model.corners = CornerLayout(actions: [.topLeft: 2, .bottomLeft: 4, .bottomRight: 14])
             model.allowedAX = dark
             model.allowedScreen = dark
             if dark {
@@ -53,7 +55,7 @@ final class PanelTests: XCTestCase {
             window.contentView = host
             host.layoutSubtreeIfNeeded()
             let size = host.fittingSize
-            XCTAssertEqual(size.width, 520, accuracy: 1)
+            XCTAssertEqual(size.width, 566, accuracy: 1)
             XCTAssertGreaterThan(size.height, 400)
             XCTAssertLessThan(size.height, 740)
             XCTAssertFalse(window.isVisible)

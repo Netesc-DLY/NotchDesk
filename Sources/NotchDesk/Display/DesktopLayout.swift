@@ -55,12 +55,24 @@ struct ActiveLayout {
     let topInset: CGFloat
 }
 
+enum DockCorners {
+    static func read() -> CornerLayout {
+        var actions = [DesktopCorner: Int]()
+        for corner in DesktopCorner.allCases {
+            let key = "wvous-\(corner.rawValue)-corner" as CFString
+            actions[corner] = CFPreferencesCopyAppValue(key, "com.apple.dock" as CFString) as? Int
+        }
+        return CornerLayout(actions: actions)
+    }
+}
+
 @MainActor
 final class DesktopLayout {
     let panel: Panel
     let hz: Int
     private var lease: NDVirtualScreen?
     private var reconfigured = false
+    private(set) var corners = CornerLayout(actions: [:])
     private(set) var desktopID = kCGNullDirectDisplay
 
     init(panel: Panel, hz: Int) {
@@ -95,7 +107,7 @@ final class DesktopLayout {
                 }
                 if CGDisplayIsInMirrorSet(id) == 1, !unmirrored {
                     unmirrored = true
-                    try arrange(primary: panel.id, secondary: id, diagonal: false)
+                    try arrange(primary: panel.id, secondary: id)
                 } else if independent(), modeFits(CGDisplayCopyDisplayMode(id)),
                           let s = NSScreen.find(id), s.backingScaleFactor == 2,
                           s.frame.size == panel.format.points && s.safeAreaInsets.top == 0 {
@@ -147,34 +159,38 @@ final class DesktopLayout {
         reconfigured = true
     }
 
-    private func arrange(primary: CGDirectDisplayID, secondary: CGDirectDisplayID, diagonal: Bool) throws {
+    private func arrange(primary: CGDirectDisplayID, secondary: CGDirectDisplayID,
+                         origin: CGPoint? = nil) throws {
         try commit { config in
             for id in [secondary, primary] where CGDisplayMirrorsDisplay(id) != kCGNullDirectDisplay {
                 try checkedCG(CGConfigureDisplayMirrorOfDisplay(config, id, kCGNullDirectDisplay),
                               "解除系统镜像")
             }
-            let size = panel.format.points
-            // 使用逻辑点，首选右下角相接。Quartz 可能把它吸附到相邻边，不能依赖间隙隔离。
-            try checkedCG(CGConfigureDisplayOrigin(config, secondary, Int32(size.width),
-                                                    diagonal ? Int32(size.height) : 0), "偏移副屏")
+            // Quartz 的上方是负 y。连接与还原期间使用常规右侧排列。
+            let offset = origin ?? CGPoint(x: panel.format.points.width, y: 0)
+            try checkedCG(CGConfigureDisplayOrigin(config, secondary, Int32(offset.x),
+                                                    Int32(offset.y)), "偏移副屏")
             try checkedCG(CGConfigureDisplayOrigin(config, primary, 0, 0), "指定主屏原点")
         }
     }
 
     func makePrimary() async throws -> ActiveLayout {
-        for diagonal in [true, false] {
+        let preference = DockCorners.read()
+        corners = preference
+        let candidates = preference.candidates(size: panel.format.points)
+        for (index, origin) in candidates.enumerated() {
             try Task.checkCancellation()
             guard try onlineDisplays() == [panel.id, desktopID], independent() else {
                 throw DeskError("虚拟显示器已断开或进入了系统镜像模式。")
             }
             do {
-                try arrange(primary: desktopID, secondary: panel.id, diagonal: diagonal)
+                try arrange(primary: desktopID, secondary: panel.id, origin: origin)
             } catch {
-                if diagonal { continue }
+                if index < candidates.count - 1 { continue }
                 throw error
             }
             var stable = 0
-            for _ in 0..<20 {
+            for _ in 0..<16 {
                 try await Task.sleep(for: .milliseconds(80))
                 try Task.checkCancellation()
                 // 重排期间 visibleFrame 可能沿用旧值，等待连续稳定的可用区域。
@@ -184,6 +200,9 @@ final class DesktopLayout {
                 }
                 stable += 1
                 if stable >= 3, let main = NSScreen.find(desktopID) {
+                    // WindowServer 可能吸附到另一条边，验证实际位置再决定是否换用备用排列。
+                    if index < candidates.count - 1,
+                       !preference.keepsQuickNote(desktop: current.desktop, panel: current.panel) { break }
                     let reserved = Self.standardTitleInset(on: main)
                     if reserved > 1 {
                         throw DeskError("普通标题栏窗口仍被系统限制在顶部以下 \(Int(reserved)) 点。请检查菜单栏自动隐藏和窗口平铺设置。")
@@ -240,7 +259,7 @@ final class DesktopLayout {
            connected.contains(panel.id), connected.contains(id),
            reconfigured || CGMainDisplayID() == id {
             do {
-                try arrange(primary: panel.id, secondary: id, diagonal: false)
+                try arrange(primary: panel.id, secondary: id)
             } catch {
                 log.error("还原事务失败，将直接注销虚拟屏：\(error.localizedDescription, privacy: .public)")
             }

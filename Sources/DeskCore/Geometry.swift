@@ -1,6 +1,59 @@
 import CoreGraphics
 import Foundation
 
+/// Dock 触发角使用主屏的四个外角。将不可见的副屏接在空闲角，避免吞掉用户的触发角。
+public enum DesktopCorner: String, CaseIterable, Hashable, Sendable {
+    case topRight = "tr", topLeft = "tl", bottomLeft = "bl", bottomRight = "br"
+
+    public var right: Bool { self == .topRight || self == .bottomRight }
+    public var bottom: Bool { self == .bottomLeft || self == .bottomRight }
+
+    public func point(in rect: CGRect) -> CGPoint {
+        CGPoint(x: right ? rect.maxX : rect.minX, y: bottom ? rect.maxY : rect.minY)
+    }
+}
+
+public struct CornerLayout: Sendable {
+    public let actions: [DesktopCorner: Int]
+    public init(actions: [DesktopCorner: Int]) { self.actions = actions }
+
+    private func cost(of corner: DesktopCorner) -> Int {
+        // 缺省的右下角保留给快速备忘录。只读偏好，绝不改写 Dock 设置。
+        let value = actions[corner] ?? (corner == .bottomRight ? 14 : 0)
+        if value == 14 { return 100 }
+        return value > 1 ? 10 : 0
+    }
+
+    public var preferred: DesktopCorner {
+        DesktopCorner.allCases.min { cost(of: $0) < cost(of: $1) } ?? .topRight
+    }
+
+    public func candidates(size: CGSize) -> [CGPoint] {
+        let corner = preferred
+        let x = corner.right ? size.width : -size.width
+        let y = corner.bottom ? size.height : -size.height
+        let sides: [(CGPoint, Int)] = [
+            (CGPoint(x: -size.width, y: 0), cost(of: .topLeft) + cost(of: .bottomLeft)),
+            (CGPoint(x: size.width, y: 0), cost(of: .topRight) + cost(of: .bottomRight)),
+            (CGPoint(x: 0, y: -size.height), cost(of: .topLeft) + cost(of: .topRight)),
+            (CGPoint(x: 0, y: size.height), cost(of: .bottomLeft) + cost(of: .bottomRight))
+        ]
+        let edge = sides.filter { $0.1 < 100 }.min { $0.1 < $1.1 }?.0
+        // 某些系统只接受有公共边的排列。先尝试 8 点短边，再退到代价较低的一侧。
+        return [CGPoint(x: x, y: y), CGPoint(x: x, y: y + (corner.bottom ? -8 : 8)),
+                edge ?? CGPoint(x: x + (corner.right ? -64 : 64), y: y)]
+    }
+
+    public func blockedCorners(desktop: CGRect, panel: CGRect) -> Set<DesktopCorner> {
+        let edge = panel.insetBy(dx: -2, dy: -2)
+        return Set(DesktopCorner.allCases.filter { edge.contains($0.point(in: desktop)) })
+    }
+
+    public func keepsQuickNote(desktop: CGRect, panel: CGRect) -> Bool {
+        !blockedCorners(desktop: desktop, panel: panel).contains { cost(of: $0) == 100 }
+    }
+}
+
 public struct RetinaSize: Equatable, Sendable {
     public let points: CGSize
     public let pixels: CGSize

@@ -77,4 +77,60 @@ final class GeometryTests: XCTestCase {
         let withBar = CGRect(x: 0, y: 70, width: 1512, height: 888)
         XCTAssertEqual(DesktopGeometry.reservedTop(frame: desk, visible: withBar), 24)
     }
+
+    func testSimulatedPointerReachesSystemQuickNoteCornerWithoutCrossingScreens() {
+        let configuration = CornerLayout(actions: [.topLeft: 2, .bottomLeft: 4, .bottomRight: 14])
+        XCTAssertEqual(configuration.preferred, .topRight)
+        XCTAssertFalse(configuration.keepsQuickNote(desktop: desk, panel: panel))
+        let origins = configuration.candidates(size: desk.size)
+        let dest = CGRect(origin: origins[0], size: desk.size)
+        XCTAssertEqual(configuration.blockedCorners(desktop: desk, panel: dest), [.topRight])
+        XCTAssertEqual(DesktopGeometry.appKitRect(quartz: dest, mainHeight: desk.height),
+                       CGRect(x: 1512, y: 982, width: 1512, height: 982))
+        for offset in origins {
+            let target = CGRect(origin: offset, size: desk.size)
+            XCTAssertTrue(configuration.keepsQuickNote(desktop: desk, panel: target))
+            XCTAssertTrue(DesktopGeometry.compatible(main: desk, panel: target, expected: desk.size))
+            var pointer = PointerBoundary(rect: desk, initial: CGPoint(x: 1250, y: 780))
+            for distance in [140, 82, 25, 9, 4, 1, 0] {
+                let location = CGPoint(x: 1511 - distance, y: 981 - distance)
+                XCTAssertEqual(pointer.handle(.move, at: location, button: 0), .pass)
+            }
+            XCTAssertEqual(pointer.lastValid, CGPoint(x: 1511, y: 981))
+            XCTAssertEqual(pointer.handle(.down, at: pointer.lastValid, button: 0), .pass)
+            XCTAssertEqual(pointer.handle(.up, at: pointer.lastValid, button: 0), .pass)
+        }
+    }
+
+    func testAutomaticJoinAvoidsConfiguredCornersAndNeverWritesSystemSettings() {
+        let corners = DesktopCorner.allCases
+        for flags in 0..<16 {
+            var actions = [DesktopCorner: Int]()
+            for (i, corner) in corners.enumerated() {
+                actions[corner] = flags & (1 << i) == 0 ? 0 : (corner == .bottomRight ? 14 : 2)
+            }
+            let config = CornerLayout(actions: actions)
+            let join = config.candidates(size: desk.size)[0]
+            let joined = CGRect(origin: join, size: desk.size)
+            let blocked = config.blockedCorners(desktop: desk, panel: joined)
+            if flags != 15 { XCTAssertTrue(blocked.allSatisfy { actions[$0] == 0 }) }
+            XCTAssertTrue(config.keepsQuickNote(desktop: desk, panel: joined))
+            let window = CGRect(x: join.x + 32, y: join.y + 60, width: 480, height: 420)
+            XCTAssertEqual(DesktopGeometry.migratedOrigin(of: window, panel: joined, desktop: desk),
+                           CGPoint(x: 32, y: 60))
+        }
+        for corner in corners {
+            let config = CornerLayout(actions: [corner: 14])
+            for origin in config.candidates(size: desk.size) {
+                XCTAssertTrue(config.keepsQuickNote(desktop: desk, panel: CGRect(origin: origin, size: desk.size)))
+            }
+        }
+    }
+
+    func testUnreportedDockPreferencesAndSnappedQuickNoteCorner() {
+        let config = CornerLayout(actions: [:])
+        XCTAssertFalse(config.keepsQuickNote(desktop: desk, panel: desk.offsetBy(dx: 1512, dy: 0)))
+        XCTAssertTrue(config.keepsQuickNote(desktop: desk, panel: desk.offsetBy(dx: 1512, dy: -982)))
+        XCTAssertFalse(config.keepsQuickNote(desktop: desk, panel: desk.offsetBy(dx: 1512, dy: 976)))
+    }
 }

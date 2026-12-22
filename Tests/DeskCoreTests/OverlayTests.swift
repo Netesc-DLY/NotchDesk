@@ -164,4 +164,30 @@ final class OverlayTests: XCTestCase {
         }
         XCTAssertEqual(fence.handle(.up, at: CGPoint(x: 1500, y: 980), button: 0), .pass)
     }
+
+    func testNewHotCornerLayoutsPreservePairedWeChatAndYoudaoSelections() {
+        let top = OverlayPolicy.maximumLevel
+        for mask in 0..<16 {
+            var actions = [DesktopCorner: Int]()
+            for (i, corner) in DesktopCorner.allCases.enumerated() {
+                actions[corner] = mask & (1 << i) == 0 ? 0 : (corner == .bottomRight ? 14 : 2)
+            }
+            for origin in CornerLayout(actions: actions).candidates(size: virtual.size) {
+                let panel = CGRect(origin: origin, size: virtual.size)
+                for tool in Companion.allCases {
+                    let level = tool == .weChat ? 1000 : top
+                    let v = CompanionWindow(family: tool, frame: virtual, level: level, ownerPID: 82, windowID: 31)
+                    let p = CompanionWindow(family: tool, frame: panel, level: level, ownerPID: 82, windowID: 32)
+                    let pair = OverlayPolicy.evaluate([p, v], desktop: virtual, panel: panel,
+                                                      normalLevel: 26, ceiling: 1002)
+                    XCTAssertEqual(pair.coverLevel, tool == .weChat ? 1001 : top)
+                    XCTAssertEqual(pair.duplicateID, tool == .weChat ? nil : 32)
+                    let single = OverlayPolicy.evaluate([p], desktop: virtual, panel: panel,
+                                                        normalLevel: 26, ceiling: 1002)
+                    XCTAssertNil(single.coverLevel)
+                    XCTAssertNil(single.duplicateID)
+                }
+            }
+        }
+    }
 }
