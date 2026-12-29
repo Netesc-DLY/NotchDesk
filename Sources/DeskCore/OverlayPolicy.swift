@@ -5,6 +5,12 @@ import Foundation
 public enum Companion: String, CaseIterable, Sendable {
     case weChat = "微信"
     case youdao = "网易有道翻译"
+    case qq = "QQ"
+    case shottr = "Shottr"
+    case snipaste = "Snipaste"
+    case cleanShotX = "CleanShot X"
+    case iShot = "iShot"
+    case bob = "Bob"
 
     public init?(bundle: String?) {
         switch bundle?.lowercased() {
@@ -12,6 +18,18 @@ public enum Companion: String, CaseIterable, Sendable {
             self = .weChat
         case "com.youdao.youdaodict", "com.youdao.youdaodict.desktophelper":
             self = .youdao
+        case "com.tencent.qq":
+            self = .qq
+        case "cc.ffitch.shottr":
+            self = .shottr
+        case "com.liuliu.snipaste":
+            self = .snipaste
+        case "pl.maketheweb.cleanshotx":
+            self = .cleanShotX
+        case "cn.better365.ishot", "cn.better365.ishotpro":
+            self = .iShot
+        case "com.hezongyidev.bob", "com.ripperhe.bob":
+            self = .bob
         default: return nil
         }
     }
@@ -105,5 +123,61 @@ public struct OverlayPolicy: Equatable, Sendable {
             level = paired + 1
         } else { level = nil }
         return OverlayPolicy(selecting: virtual.union(physical.keys), coverLevel: level)
+    }
+}
+
+/// 快速查看（Quick Look / 空格预览）、访达浮窗及打开/存储面板的跨屏迁移策略。
+/// 这类面板常为 layer 3（NSFloatingWindowLevel）或 AXFloatingWindow/AXDialog，
+/// 切换主屏后若仍落在被画布覆盖的物理屏上，就会表现为“按空格没有反应”。
+public enum PreviewPanelPolicy {
+    public static let maxMigratableLayer = 24
+
+    public static func isQuickLookOrSystemPanel(bundle: String?, ownerName: String? = nil) -> Bool {
+        if let lower = bundle?.lowercased() {
+            switch lower {
+            case "com.apple.finder",
+                 "com.apple.quicklook.quicklookuiservice",
+                 "com.apple.quicklook.ui.helper",
+                 "com.apple.appkit.xpc.openandsavepanelservice":
+                return true
+            default: break
+            }
+        }
+        if let owner = ownerName?.lowercased() {
+            if owner.contains("quicklook") || owner == "访达" || owner == "finder" {
+                return true
+            }
+        }
+        return false
+    }
+
+    public static func shouldInspectWindow(bundle: String?, ownerName: String? = nil,
+                                           layer: Int, alpha: CGFloat, frame: CGRect) -> Bool {
+        guard alpha > 0.001, frame.width >= 1, frame.height >= 1 else { return false }
+        if layer == 0 { return true }
+        guard (1...maxMigratableLayer).contains(layer) else { return false }
+        return isQuickLookOrSystemPanel(bundle: bundle, ownerName: ownerName)
+    }
+
+    public static func allowsSubrole(_ subrole: String?, bundle: String?, ownerName: String? = nil) -> Bool {
+        guard let subrole else {
+            return isQuickLookOrSystemPanel(bundle: bundle, ownerName: ownerName)
+        }
+        if subrole == "AXStandardWindow" { return true }
+        let floatingAllowed = isQuickLookOrSystemPanel(bundle: bundle, ownerName: ownerName)
+        let lower = subrole.lowercased()
+        if floatingAllowed {
+            if lower.contains("quick look") || lower.contains("quicklook") { return true }
+            switch subrole {
+            case "AXFloatingWindow", "AXSystemFloatingWindow", "AXDialog", "AXSystemDialog", "AXUnknown":
+                return true
+            default: return false
+            }
+        }
+        switch subrole {
+        case "AXFloatingWindow", "AXDialog":
+            return true
+        default: return false
+        }
     }
 }

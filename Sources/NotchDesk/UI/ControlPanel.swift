@@ -30,6 +30,10 @@ struct DesktopReadout: Equatable {
     let physical: CGRect
     let desktop: CGRect
     var noteCheck: QuickNoteCheck.Result? = nil
+    var colorSpace: ColorSpaceChoice = .displayP3
+    var notch: NotchGeometry? = nil
+    var coalesced: Int = 0
+    var occlusion: MenuBarOcclusion = MenuBarOcclusion()
 
     var duration: String {
         String(format: "%02d:%02d:%02d", elapsed / 3600, elapsed / 60 % 60, elapsed % 60)
@@ -38,21 +42,29 @@ struct DesktopReadout: Equatable {
         if failedRateChange { return "暂未调整采集速率，将自动重试" }
         if limit < hz { return "节能中，采集上限 \(limit) fps" }
         if input == 0 && output == 0 { return "桌面静止，等待画面变化" }
+        if coalesced > 0 { return "采集上限 \(limit) fps · 合并 \(coalesced) 帧" }
         return "采集上限 \(limit) fps"
     }
+    var colorSpaceTitle: String { colorSpace == .displayP3 ? "Display P3" : "sRGB" }
 }
 
 @MainActor
 final class PanelModel: ObservableObject {
     private let defaults: UserDefaults?
     @Published var options: DesktopOptions {
-        didSet { if let defaults, oldValue != options { options.save(defaults) } }
+        didSet {
+            if let defaults, oldValue != options { options.save(defaults) }
+            if oldValue != options { onOptionsChanged?() }
+        }
     }
+    var onOptionsChanged: (() -> Void)?
     @Published var allowedScreen = false
     @Published var allowedAX = false
     @Published var hardware = ""
     @Published var canStart = false
     @Published var supports120 = false
+    @Published var supportsP3 = true
+    @Published var notchSummary: String?
     @Published var progress: String?
     @Published var warning: String?
     @Published var hardwareWarning: String?
@@ -67,6 +79,8 @@ final class PanelModel: ObservableObject {
     var pause: () -> Void = {}
     var keep: () -> Void = {}
     var resume: () -> Void = {}
+    var nudgeNotch: () -> Void = {}
+    var highlightSpacer: () -> Void = {}
 
     init(defaults: UserDefaults? = nil) {
         self.defaults = defaults
@@ -80,7 +94,7 @@ final class PanelModel: ObservableObject {
     var hz: Int { selectedRefresh.mode(maxFPS: supports120 ? 120 : 60) }
     var unlocked: Bool { allowedScreen && allowedAX && canStart && progress == nil && live == nil }
     var quickNote: DesktopCorner? {
-        DesktopCorner.allCases.first { corners.actions[$0] == 14 }
+        corners.quickNoteCorners.first
     }
 
     var refreshNote: String {
@@ -106,10 +120,18 @@ final class PanelModel: ObservableObject {
             canStart = true
             hardwareWarning = nil
             supports120 = panel.maxFPS >= 120
+            supportsP3 = panel.supportsDisplayP3
+            if let notch = panel.notch {
+                notchSummary = "左 \(Int(notch.leftWing.width)) / 右 \(Int(notch.rightWing.width)) pt 可用 · 刘海宽 \(Int(notch.width)) pt"
+            } else {
+                notchSummary = nil
+            }
         } catch {
             hardware = "需要单台内置 Retina 显示器"
             canStart = false
             supports120 = false
+            supportsP3 = false
+            notchSummary = nil
             hardwareWarning = error.localizedDescription
         }
     }
@@ -152,7 +174,7 @@ struct ControlPanel: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline, spacing: 7) {
                     Text("NotchDesk").font(.system(size: 23, weight: .semibold))
-                    Text("2.0").font(.caption).foregroundStyle(.secondary)
+                    Text("2.2.3").font(.caption).foregroundStyle(.secondary)
                 }
                 Text(model.live == nil ? "将普通窗口拖到刘海两侧" : "内置显示器   ·   \(model.hardware)")
                     .foregroundStyle(.secondary)
@@ -203,9 +225,36 @@ struct ControlPanel: View {
                     .disabled(!model.supports120)
                 }
                 Text(model.refreshNote).font(.callout).foregroundStyle(.secondary)
+                HStack {
+                    Label("色彩空间", systemImage: "paintpalette")
+                    Spacer()
+                    Picker("色彩空间", selection: $model.options.colorSpace) {
+                        Text("Display P3").tag(ColorSpaceChoice.displayP3)
+                        Text("sRGB").tag(ColorSpaceChoice.sRGB)
+                    }
+                    .labelsHidden().pickerStyle(.segmented).frame(width: 176)
+                    .disabled(!model.supportsP3)
+                }
                 Divider()
                 settingSwitch("低延迟显示", detail: "如果出现撕裂，关闭后使用垂直同步。", value: $model.options.lowLatency)
                 settingSwitch("自动移入普通窗口", detail: "将留在内置屏上的普通窗口移到虚拟主屏。", value: $model.options.gatherWindows)
+                settingSwitch("刘海光标提示", detail: "光标进入物理摄像头遮挡区时显示细条指引。", value: $model.options.notchGuide)
+                Divider()
+                settingSwitch("刘海透明隔断条", detail: "按住 ⌘ 拖至刘海正中，把右侧图标分流到刘海两侧。", value: $model.options.notchSpacer)
+                if model.options.notchSpacer {
+                    HStack(spacing: 8) {
+                        Text("安全边距").font(.callout).foregroundStyle(.secondary)
+                        Picker("安全边距", selection: $model.options.spacerPadding) {
+                            ForEach(DesktopOptions.allowedSpacerPaddings, id: \.self) { pad in
+                                Text("\(pad) pt").tag(pad)
+                            }
+                        }
+                        .labelsHidden().pickerStyle(.segmented).frame(width: 210)
+                        Spacer()
+                        Button("高亮 8 秒", action: model.highlightSpacer)
+                            .buttonStyle(.bordered).controlSize(.small)
+                    }
+                }
             }.deskCard()
 
             VStack(alignment: .leading, spacing: 9) {
@@ -227,7 +276,7 @@ struct ControlPanel: View {
                 preference("自动隐藏和显示菜单栏请选择“始终”。", "控制中心", "ControlCenter")
                 preference(model.quickNote.map { "为快速备忘录保留\($0.title)。" }
                            ?? "启动时自动避开已设置的触发角。", "触发角设置", "Desktop")
-                Label("微信截图与有道翻译兼容已开启", systemImage: "rectangle.dashed")
+                Label("微信、有道及主流截图工具兼容已开启", systemImage: "rectangle.dashed")
                     .font(.callout).foregroundStyle(.secondary)
             }
             .padding(.horizontal, 3)
@@ -345,11 +394,14 @@ private struct Dashboard: View {
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }.deskCard()
             VStack(spacing: 12) {
-                row("显示模式", "\(data.hz) Hz  ·  \(model.options.lowLatency ? "低延迟" : "垂直同步")")
+                row("显示模式", "\(data.hz) Hz  ·  \(data.colorSpaceTitle)  ·  \(model.options.lowLatency ? "低延迟" : "垂直同步")")
                 row("运行时长", data.duration)
-                row("顶部预留", "\(data.reserved) 点")
+                row("顶部预留", notchDetail(data))
+                if data.notch != nil {
+                    row("菜单栏盲区", occlusionSummary(data.occlusion))
+                }
                 row("系统触发角", cornerInfo)
-                row("截图与翻译", data.tool.map { "\($0) 正在框选" } ?? "微信和有道兼容已开启")
+                row("截图与翻译", data.tool.map { "\($0) 正在框选" } ?? "微信、有道及主流工具兼容已开启")
             }.deskCard()
             HStack {
                 Text("紧急退出  ⌃⌥⌘Q").font(.callout).foregroundStyle(.secondary)
@@ -358,6 +410,21 @@ private struct Dashboard: View {
                 Button("停止并恢复内置屏", action: model.cancel)
             }.controlSize(.large)
         }
+    }
+
+    private func occlusionSummary(_ state: MenuBarOcclusion) -> String {
+        if state.occludedCount > 0 {
+            return "有 \(state.occludedCount) 个图标被刘海遮挡 · 请 ⌘ 拖入隔断条"
+        }
+        if state.spacerAligned {
+            return "隔断条已就位 · 无图标遮挡"
+        }
+        return "无图标遮挡"
+    }
+
+    private func notchDetail(_ data: DesktopReadout) -> String {
+        guard let notch = data.notch else { return "\(data.reserved) 点" }
+        return "\(data.reserved) 点  ·  左 \(Int(notch.leftWing.width)) / 右 \(Int(notch.rightWing.width)) pt"
     }
 
     private var cornerInfo: String {

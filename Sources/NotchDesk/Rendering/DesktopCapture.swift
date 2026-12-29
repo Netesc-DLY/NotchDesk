@@ -11,6 +11,11 @@ struct CapturePlan {
     let id: CGDirectDisplayID
     let format: RetinaSize
     let hz: Int
+    var colorSpace: ColorSpaceChoice = .displayP3
+
+    var cgColorSpaceName: CFString {
+        colorSpace == .displayP3 ? CGColorSpace.displayP3 : CGColorSpace.sRGB
+    }
 
     func configuration(limit: Int? = nil) -> SCStreamConfiguration {
         let c = SCStreamConfiguration()
@@ -19,7 +24,7 @@ struct CapturePlan {
         c.pixelFormat = kCVPixelFormatType_32BGRA
         c.captureResolution = .best
         c.captureDynamicRange = .SDR
-        c.colorSpaceName = CGColorSpace.sRGB
+        c.colorSpaceName = cgColorSpaceName
         // 仅在 120 Hz 桌面节能时限制采集。正常跟随虚拟屏，避免重复限帧。
         c.minimumFrameInterval = limit == 60 && hz > 60 ? CMTime(value: 1, timescale: 60) : .zero
         c.queueDepth = 4
@@ -71,12 +76,15 @@ final class StreamSink: NSObject, SCStreamDelegate, SCStreamOutput, @unchecked S
     private let state = OSAllocatedUnfairLock(initialState: State())
     private let pixels: CGSize
     private let frame: @Sendable (SurfaceFrame) -> Void
+    private let idle: @Sendable () -> Void
     private let failure: @MainActor (String) -> Void
 
     init(pixels: CGSize, frame: @escaping @Sendable (SurfaceFrame) -> Void,
+         idle: @escaping @Sendable () -> Void = {},
          failure: @escaping @MainActor (String) -> Void) {
         self.pixels = pixels
         self.frame = frame
+        self.idle = idle
         self.failure = failure
     }
 
@@ -132,9 +140,11 @@ final class StreamSink: NSObject, SCStreamDelegate, SCStreamOutput, @unchecked S
         case .idle:
             // 截图或切换采集间隔后，静止桌面可能直接恢复 idle，而不会再发完整帧。
             // 仅在已有可用画面时解除短暂停顿，不把 idle 当作首帧或新呈现。
-            state.withLock { current in
+            let alive = state.withLock { current -> Bool in
                 if current.hasImage { current.suspension = nil }
+                return current.hasImage && !current.ended
             }
+            if alive { idle() }
             return
         case .started: if CMSampleBufferGetImageBuffer(sample) == nil { return }
         case .complete: break
@@ -169,9 +179,10 @@ final class DesktopCapture {
 
     init(plan: CapturePlan, filter: SCContentFilter, limit: Int? = nil,
          frame: @escaping @Sendable (SurfaceFrame) -> Void,
+         idle: @escaping @Sendable () -> Void = {},
          failure: @escaping @MainActor (String) -> Void) throws {
         self.plan = plan
-        let receiver = StreamSink(pixels: plan.format.pixels, frame: frame, failure: failure)
+        let receiver = StreamSink(pixels: plan.format.pixels, frame: frame, idle: idle, failure: failure)
         sink = receiver
         stream = SCStream(filter: filter, configuration: plan.configuration(limit: limit), delegate: receiver)
         try stream.addStreamOutput(receiver, type: .screen, sampleHandlerQueue: samples)

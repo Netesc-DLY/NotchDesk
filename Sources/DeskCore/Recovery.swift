@@ -66,10 +66,16 @@ public struct SessionState {
 
 /// 仅在收到新内容、或光标持续移动却无新画面时计时。静态桌面可以一直 idle。
 public struct FrameHealth {
+    public enum StallReason: Equatable, Sendable {
+        case pendingFrame
+        case motionWithoutFrames
+    }
+
     private var pendingSince: TimeInterval?
     private var movingSince: TimeInterval?
     private var lastMotion: TimeInterval?
     private var lastPresented: TimeInterval?
+    private var lastStreamIdle: TimeInterval?
     private var lastSequence: UInt64 = 0
     public private(set) var submitted: UInt64 = 0
     public private(set) var presented: UInt64 = 0
@@ -90,15 +96,42 @@ public struct FrameHealth {
         movingSince = nil
     }
 
+    /// 当 GPU 命令已完成且系统回调了 drawable presented，但低延迟/ProMotion 下 presentedTime 返回 0 时，
+    /// 不把虚假的 0 时间戳计入帧率与耗时统计，但确认送显管道仍存活，避免误杀健康会话。
+    public mutating func acknowledgeDelivery(at now: TimeInterval, sequence: UInt64) {
+        lastPresented = now
+        lastSequence = max(lastSequence, sequence)
+        pendingSince = lastSequence < submitted ? now : nil
+        movingSince = nil
+    }
+
+    /// SCStream 主动发出 .idle 证明采集流仍活着（静止桌面），此时单纯移动指针不应误报卡死。
+    public mutating func streamIdle(at now: TimeInterval) {
+        lastStreamIdle = now
+    }
+
     public mutating func motion(at now: TimeInterval) {
         if movingSince == nil || now - (lastMotion ?? now) > 0.8 { movingSince = now }
         lastMotion = now
     }
 
+    public func stallReason(at now: TimeInterval,
+                            pendingLimit: TimeInterval = 2.5,
+                            motionLimit: TimeInterval = 4.0) -> StallReason? {
+        if let pendingSince, now - pendingSince > pendingLimit {
+            return .pendingFrame
+        }
+        if let lastStreamIdle, now - lastStreamIdle < 2.0 {
+            return nil
+        }
+        if let movingSince, let lastMotion, now - lastMotion < 0.8, now - movingSince > motionLimit,
+           now - (lastPresented ?? movingSince) > motionLimit {
+            return .motionWithoutFrames
+        }
+        return nil
+    }
+
     public func stalled(at now: TimeInterval) -> Bool {
-        if let pendingSince, now - pendingSince > 2.5 { return true }
-        if let movingSince, let lastMotion, now - lastMotion < 0.8, now - movingSince > 4,
-           now - (lastPresented ?? movingSince) > 4 { return true }
-        return false
+        stallReason(at: now) != nil
     }
 }

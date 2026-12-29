@@ -1,5 +1,8 @@
 import AppKit
 import SwiftUI
+#if SWIFT_PACKAGE
+import DeskCore
+#endif
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate {
@@ -7,6 +10,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private let session = DesktopSession()
     private let model = PanelModel(defaults: .standard)
     private var tray: NSStatusItem?
+    private var spacerItem: NSStatusItem?
+    private var spacerHighlightWork: DispatchWorkItem?
+    private var spacerHighlighted = false
     private var setup: NSWindow?
     private var trialPanel: TrialPanel?
     private var prior: NSRunningApplication?
@@ -30,6 +36,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         model.keep = { [weak self] in self?.keepRunning() }
         model.pause = { [weak self] in self?.pauseForCapture() }
         model.resume = { [weak self] in self?.resumeAfterCapture() }
+        model.nudgeNotch = { [weak self] in self?.session.nudgeFrontmostBelowNotch() }
+        model.highlightSpacer = { [weak self] in self?.toggleSpacerHighlight() }
+        model.onOptionsChanged = { [weak self] in self?.syncSpacer() }
+        session.spacerWindowIDProvider = { [weak self] in
+            guard let num = self?.spacerItem?.button?.window?.windowNumber, num > 0 else { return nil }
+            return CGWindowID(num)
+        }
         session.status = { [weak self] state in self?.update(state) }
         let center = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
@@ -44,6 +57,98 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         rebuildMenu()
         showSetup()
+        syncSpacer()
+    }
+
+    private func builtInNotchGeometry() -> NotchGeometry? {
+        if let live = model.live?.notch { return live }
+        for screen in NSScreen.screens {
+            guard let id = screen.quartzID, CGDisplayIsBuiltin(id) == 1,
+                  let notch = Panel.detectNotch(on: screen, size: screen.frame.size) else { continue }
+            return notch
+        }
+        return nil
+    }
+
+    private func syncSpacer() {
+        guard !exiting else { return }
+        guard model.options.notchSpacer, let notch = builtInNotchGeometry() else {
+            spacerHighlightWork?.cancel()
+            spacerHighlightWork = nil
+            spacerHighlighted = false
+            if let spacerItem {
+                NSStatusBar.system.removeStatusItem(spacerItem)
+                self.spacerItem = nil
+            }
+            return
+        }
+        let width = notch.spacerWidth(padding: CGFloat(model.options.spacerPadding))
+        if spacerItem == nil {
+            let item = NSStatusBar.system.statusItem(withLength: width)
+            item.autosaveName = "NotchDesk.NotchSpacer"
+            if let button = item.button {
+                button.title = ""
+                button.image = nil
+                button.target = self
+                button.action = #selector(toggleSpacerHighlight)
+                button.toolTip = "NotchDesk 刘海隔断条：按住 ⌘ 拖动到刘海正中间"
+                button.setAccessibilityLabel("NotchDesk 刘海隔断条")
+            }
+            spacerItem = item
+        }
+        spacerItem?.length = width
+        renderSpacerAppearance(width: width)
+    }
+
+    private func renderSpacerAppearance(width: CGFloat) {
+        guard let button = spacerItem?.button else { return }
+        if !spacerHighlighted {
+            button.title = ""
+            button.image = nil
+            return
+        }
+        let height: CGFloat = 20
+        let image = NSImage(size: NSSize(width: width, height: height), flipped: false) { rect in
+            let inset = rect.insetBy(dx: 2, dy: 1)
+            let path = NSBezierPath(roundedRect: inset, xRadius: 5, yRadius: 5)
+            NSColor.controlAccentColor.withAlphaComponent(0.38).setFill()
+            path.fill()
+            NSColor.controlAccentColor.withAlphaComponent(0.95).setStroke()
+            path.lineWidth = 1
+            path.stroke()
+            let text = width >= 150 ? "⌘ 拖到刘海正中" : "⌘ 拖动"
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: NSFont.systemFont(ofSize: 11, weight: .semibold),
+                .foregroundColor: NSColor.white
+            ]
+            let size = (text as NSString).size(withAttributes: attrs)
+            let origin = NSPoint(x: floor((rect.width - size.width) / 2),
+                                 y: floor((rect.height - size.height) / 2))
+            (text as NSString).draw(at: origin, withAttributes: attrs)
+            return true
+        }
+        image.isTemplate = false
+        button.title = ""
+        button.image = image
+    }
+
+    @objc private func toggleSpacerHighlight() {
+        guard model.options.notchSpacer else { return }
+        if spacerItem == nil { syncSpacer() }
+        guard let width = spacerItem?.length else { return }
+        spacerHighlightWork?.cancel()
+        spacerHighlightWork = nil
+        spacerHighlighted.toggle()
+        renderSpacerAppearance(width: width)
+        if spacerHighlighted {
+            let work = DispatchWorkItem { [weak self] in
+                guard let self else { return }
+                self.spacerHighlighted = false
+                if let w = self.spacerItem?.length { self.renderSpacerAppearance(width: w) }
+            }
+            spacerHighlightWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(8), execute: work)
+        }
     }
 
     private func showPaused(_ message: String) {
@@ -91,6 +196,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         case .pausedForTool:
             showPaused("镜像已暂停。可使用原生截图或翻译，完成后再恢复。")
             return
+        case .pausedForDisplay:
+            showPaused("检测到外接显示器或随航，已自动恢复内置屏。断开后可重新启动。")
+            return
         case let .finished(message, problem):
             model.live = nil
             model.progress = nil
@@ -104,6 +212,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         resizeSetup()
         refreshTimer()
         rebuildMenu()
+        syncSpacer()
     }
 
     // 试运行才在菜单栏倒计时。持续运行且面板隐藏时，完全撤销界面刷新计时器。
@@ -244,6 +353,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         lifetime.cancel()
         for observer in observers { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
         if let tray { NSStatusBar.system.removeStatusItem(tray) }
+        spacerHighlightWork?.cancel()
+        if let spacerItem { NSStatusBar.system.removeStatusItem(spacerItem) }
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
@@ -253,6 +364,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     func applicationDidChangeScreenParameters(_ notification: Notification) {
         if session.busy { session.screenChanged() }
         else if setup?.isVisible == true { model.refresh(); resizeSetup() }
+        syncSpacer()
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {

@@ -57,7 +57,7 @@ final class PanelTests: XCTestCase {
             let size = host.fittingSize
             XCTAssertEqual(size.width, 566, accuracy: 1)
             XCTAssertGreaterThan(size.height, 400)
-            XCTAssertLessThan(size.height, 740)
+            XCTAssertLessThan(size.height, 840)
             XCTAssertFalse(window.isVisible)
             let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
             host.cacheDisplay(in: host.bounds, to: bitmap)

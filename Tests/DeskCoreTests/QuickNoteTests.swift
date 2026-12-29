@@ -86,4 +86,20 @@ final class QuickNoteTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(45))
         XCTAssertNil(check.result)
     }
+
+    @MainActor func testImplicitDefaultBottomRightQuickNoteIsMonitored() async throws {
+        let calls = OSAllocatedUnfairLock(initialState: 0)
+        // Dock plist 未显式写入右下角时，系统默认为快速备忘录。
+        let check = QuickNoteCheck(desktop: desk, preferences: CornerLayout(actions: [:])) { [preview] corner, bounds in
+            calls.withLock { $0 += 1 }
+            return corner == .bottomRight && QuickNoteCheck.matches(preview, at: corner, in: bounds)
+        }
+        check.sample(point)
+        for _ in 0..<50 {
+            if check.result != nil { break }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertEqual(check.result, .seen(.bottomRight))
+        XCTAssertEqual(calls.withLock { $0 }, 1)
+    }
 }

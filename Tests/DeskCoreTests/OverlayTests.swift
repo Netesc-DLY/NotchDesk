@@ -20,6 +20,12 @@ final class OverlayTests: XCTestCase {
         XCTAssertEqual(Companion(bundle: "com.tencent.flue.WeChatAppEx"), .weChat)
         XCTAssertEqual(Companion(bundle: "com.youdao.YoudaoDict"), .youdao)
         XCTAssertEqual(Companion(bundle: "com.youdao.YoudaoDict.DesktopHelper"), .youdao)
+        XCTAssertEqual(Companion(bundle: "cc.ffitch.shottr"), .shottr)
+        XCTAssertEqual(Companion(bundle: "com.liuliu.snipaste"), .snipaste)
+        XCTAssertEqual(Companion(bundle: "pl.maketheweb.cleanshotx"), .cleanShotX)
+        XCTAssertEqual(Companion(bundle: "cn.better365.iShotPro"), .iShot)
+        XCTAssertEqual(Companion(bundle: "com.hezongyidev.Bob"), .bob)
+        XCTAssertEqual(Companion(bundle: "com.tencent.qq"), .qq)
         XCTAssertNil(Companion(bundle: "com.tencent.xinWeChat.Example"))
         XCTAssertNil(Companion(bundle: nil))
     }
@@ -175,13 +181,13 @@ final class OverlayTests: XCTestCase {
             for origin in CornerLayout(actions: actions).candidates(size: virtual.size) {
                 let panel = CGRect(origin: origin, size: virtual.size)
                 for tool in Companion.allCases {
-                    let level = tool == .weChat ? 1000 : top
+                    let level = tool == .youdao ? top : 1000
                     let v = CompanionWindow(family: tool, frame: virtual, level: level, ownerPID: 82, windowID: 31)
                     let p = CompanionWindow(family: tool, frame: panel, level: level, ownerPID: 82, windowID: 32)
                     let pair = OverlayPolicy.evaluate([p, v], desktop: virtual, panel: panel,
                                                       normalLevel: 26, ceiling: 1002)
-                    XCTAssertEqual(pair.coverLevel, tool == .weChat ? 1001 : top)
-                    XCTAssertEqual(pair.duplicateID, tool == .weChat ? nil : 32)
+                    XCTAssertEqual(pair.coverLevel, tool == .youdao ? top : 1001)
+                    XCTAssertEqual(pair.duplicateID, tool == .youdao ? 32 : nil)
                     let single = OverlayPolicy.evaluate([p], desktop: virtual, panel: panel,
                                                         normalLevel: 26, ceiling: 1002)
                     XCTAssertNil(single.coverLevel)
@@ -189,5 +195,36 @@ final class OverlayTests: XCTestCase {
                 }
             }
         }
+    }
+
+    func testQuickLookAndSystemPreviewPanelsAreEligibleForRescueFromCoveredPanel() {
+        let previewFrame = CGRect(x: 1900, y: 1120, width: 760, height: 520)
+        // Quick Look 浮窗（layer 3）及访达/打开保存面板应允许从被覆盖的物理屏迁回虚拟主屏
+        XCTAssertTrue(PreviewPanelPolicy.shouldInspectWindow(
+            bundle: "com.apple.quicklook.QuickLookUIService", layer: 3, alpha: 1, frame: previewFrame))
+        XCTAssertTrue(PreviewPanelPolicy.shouldInspectWindow(
+            bundle: "com.apple.finder", layer: 3, alpha: 1, frame: previewFrame))
+        XCTAssertTrue(PreviewPanelPolicy.shouldInspectWindow(
+            bundle: nil, ownerName: "QuickLookUIService", layer: 3, alpha: 1, frame: previewFrame))
+        XCTAssertTrue(PreviewPanelPolicy.shouldInspectWindow(
+            bundle: "com.apple.appkit.xpc.openAndSavePanelService", layer: 3, alpha: 1, frame: previewFrame))
+
+        // 状态栏层（25）及以上、透明层、以及非 QuickLook 的高层浮窗不得迁移
+        XCTAssertFalse(PreviewPanelPolicy.shouldInspectWindow(
+            bundle: "com.apple.finder", layer: 25, alpha: 1, frame: previewFrame))
+        XCTAssertFalse(PreviewPanelPolicy.shouldInspectWindow(
+            bundle: "com.apple.quicklook.QuickLookUIService", layer: 3, alpha: 0, frame: previewFrame))
+        XCTAssertFalse(PreviewPanelPolicy.shouldInspectWindow(
+            bundle: "com.tencent.xinWeChat", layer: 3, alpha: 1, frame: previewFrame))
+
+        // AX subrole 判定：QuickLook 支持 Floating/Dialog/Unknown，普通应用仍放行 Standard/Floating/Dialog
+        XCTAssertTrue(PreviewPanelPolicy.allowsSubrole("Quick Look", bundle: "com.apple.finder"))
+        XCTAssertTrue(PreviewPanelPolicy.allowsSubrole("AXQuickLook", bundle: "com.apple.finder"))
+        XCTAssertTrue(PreviewPanelPolicy.allowsSubrole("AXFloatingWindow", bundle: "com.apple.finder"))
+        XCTAssertTrue(PreviewPanelPolicy.allowsSubrole("AXUnknown", bundle: "com.apple.quicklook.QuickLookUIService"))
+        XCTAssertTrue(PreviewPanelPolicy.allowsSubrole(nil, bundle: nil, ownerName: "QuickLookUIService"))
+        XCTAssertFalse(PreviewPanelPolicy.allowsSubrole("AXUnknown", bundle: "com.tencent.xinWeChat"))
+        XCTAssertFalse(PreviewPanelPolicy.allowsSubrole(nil, bundle: "com.tencent.xinWeChat"))
+        XCTAssertTrue(PreviewPanelPolicy.allowsSubrole("AXStandardWindow", bundle: "com.apple.Preview"))
     }
 }

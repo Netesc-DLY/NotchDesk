@@ -129,8 +129,76 @@ final class GeometryTests: XCTestCase {
 
     func testUnreportedDockPreferencesAndSnappedQuickNoteCorner() {
         let config = CornerLayout(actions: [:])
+        XCTAssertEqual(config.effectiveAction(for: .bottomRight), 14)
+        XCTAssertEqual(config.quickNoteCorners, [.bottomRight])
         XCTAssertFalse(config.keepsQuickNote(desktop: desk, panel: desk.offsetBy(dx: 1512, dy: 0)))
         XCTAssertTrue(config.keepsQuickNote(desktop: desk, panel: desk.offsetBy(dx: 1512, dy: -982)))
         XCTAssertFalse(config.keepsQuickNote(desktop: desk, panel: desk.offsetBy(dx: 1512, dy: 976)))
+    }
+
+    func testNotchGeometryMatches14InchMacBookProWingsAndClearsObscuredWindows() throws {
+        // 实测 14 英寸 MacBook Pro (1512×982): 左翼 663 pt, 右翼 664 pt, 刘海高 32 pt, 宽 185 pt。
+        let notch = try XCTUnwrap(NotchGeometry(screenSize: desk.size, topInset: 32,
+                                                leftWingWidth: 663, rightWingWidth: 664))
+        XCTAssertEqual(notch.width, 185)
+        XCTAssertEqual(notch.height, 32)
+        XCTAssertEqual(notch.notchRect, CGRect(x: 663, y: 0, width: 185, height: 32))
+        XCTAssertEqual(notch.leftWing, CGRect(x: 0, y: 0, width: 663, height: 32))
+        XCTAssertEqual(notch.rightWing, CGRect(x: 848, y: 0, width: 664, height: 32))
+
+        XCTAssertTrue(notch.containsPointer(CGPoint(x: 750, y: 12)))
+        XCTAssertFalse(notch.containsPointer(CGPoint(x: 100, y: 12)))
+        XCTAssertFalse(notch.containsPointer(CGPoint(x: 750, y: 60)))
+
+        let obscured = CGRect(x: 300, y: 0, width: 900, height: 600)
+        XCTAssertTrue(notch.obscuresWindow(obscured))
+        XCTAssertEqual(notch.clearedOrigin(for: obscured, desktop: desk), CGPoint(x: 300, y: 32))
+
+        let leftOnly = CGRect(x: 0, y: 0, width: 600, height: 500)
+        XCTAssertFalse(notch.obscuresWindow(leftOnly))
+        XCTAssertNil(notch.clearedOrigin(for: leftOnly, desktop: desk))
+
+        let below = CGRect(x: 300, y: 32, width: 900, height: 600)
+        XCTAssertFalse(notch.obscuresWindow(below))
+        XCTAssertNil(notch.clearedOrigin(for: below, desktop: desk))
+
+        XCTAssertNil(NotchGeometry(screenSize: desk.size, topInset: 0, leftWingWidth: 663, rightWingWidth: 664))
+        XCTAssertNil(NotchGeometry(screenSize: desk.size, topInset: 32, leftWingWidth: 900, rightWingWidth: 900))
+    }
+
+    func testCornerModifierReadingDoesNotBreakDefaultAvoidance() {
+        let layout = CornerLayout(actions: [.topLeft: 2, .bottomRight: 14], modifiers: [.topLeft: 1048576])
+        XCTAssertTrue(layout.requiresModifier(for: .topLeft))
+        XCTAssertFalse(layout.requiresModifier(for: .bottomRight))
+        XCTAssertEqual(layout.preferred, .topRight)
+    }
+
+    func testNotchSpacerWidthAndMenuBarOcclusionDetection() throws {
+        let notch = try XCTUnwrap(NotchGeometry(screenSize: desk.size, topInset: 32,
+                                                leftWingWidth: 663, rightWingWidth: 664))
+        XCTAssertEqual(notch.spacerWidth(padding: 0), 185)
+        XCTAssertEqual(notch.spacerWidth(padding: 20), 205)
+
+        let items: [MenuBarItemInfo] = [
+            // 全宽菜单栏背景窗口应被忽略
+            .init(windowID: 1, ownerPID: 10, frame: CGRect(x: 0, y: 0, width: 1512, height: 32), layer: 25),
+            // 位于右翼正常区域的图标
+            .init(windowID: 2, ownerPID: 20, frame: CGRect(x: 920, y: 4, width: 28, height: 24), layer: 25),
+            // 两个落入物理刘海 [663, 848] 盲区的第三方图标
+            .init(windowID: 3, ownerPID: 30, frame: CGRect(x: 700, y: 4, width: 28, height: 24), layer: 25),
+            .init(windowID: 4, ownerPID: 40, frame: CGRect(x: 830, y: 4, width: 28, height: 24), layer: 25),
+            // 透明图标与普通层窗口不应计入
+            .init(windowID: 5, ownerPID: 50, frame: CGRect(x: 740, y: 4, width: 28, height: 24), layer: 25, alpha: 0),
+            .init(windowID: 6, ownerPID: 60, frame: CGRect(x: 740, y: 4, width: 28, height: 24), layer: 0),
+            // NotchDesk 自身的透明隔断条，覆盖盲区且不计为遮挡
+            .init(windowID: 99, ownerPID: 99, frame: CGRect(x: 653, y: 0, width: 205, height: 32), layer: 25)
+        ]
+        let result = notch.menuBarOcclusion(items: items, desktopOrigin: .zero, spacerWindowID: 99)
+        XCTAssertEqual(result.occludedCount, 2)
+        XCTAssertTrue(result.spacerAligned)
+
+        let unaligned = notch.menuBarOcclusion(items: Array(items.dropLast()), desktopOrigin: .zero, spacerWindowID: 99)
+        XCTAssertEqual(unaligned.occludedCount, 2)
+        XCTAssertFalse(unaligned.spacerAligned)
     }
 }

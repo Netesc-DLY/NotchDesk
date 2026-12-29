@@ -92,4 +92,26 @@
 | 辅助功能 | `AXIsProcessTrusted` / `AXIsProcessTrustedWithOptions` | 移动残留普通窗口、安装主动鼠标事件监视器 |
 | 输入监控 | 仅系统另有要求时在设置中启用 | 鼠标事件监视器创建失败时排查 |
 
+## 8. 2.1.0 – 2.2.1 增量架构说明
+
+### 广色域与缓存管理（2.1.0）
+
+- `CapturePlan`、`MetalPipe` 与 `MirrorCanvas` 端到端支持 `Display P3` / `sRGB` 切换，通过 `screen.canRepresent(.p3)` 检测硬件能力并在广色域内置屏上默认采用 `Display P3`，同时兼容读取旧版 `v1` 偏好字典。
+- `MetalPipe` 每编码 120 帧调用一次 `CVMetalTextureCacheFlush(cache, 0)`，避免长时间运行累积未释放的 IOSurface 映射。
+- `FrameMeter` 环形缓冲扩容至 `512` 槽位，并在运行面板公开 `coalesced` 合并帧数与空闲状态。
+- `DesktopSession` 直接订阅 `NSProcessInfoPowerStateDidChange` 和 `ProcessInfo.thermalStateDidChangeNotification`，在“自动”刷新率模式下即时调整采集上限；运行中检测到外接屏或随航接入时静默暂停并恢复内置屏。
+
+### 物理刘海几何、透明隔断条与遮挡检测（2.1.0 – 2.2.0）
+
+- `Panel.detectNotch` 在切换主屏前读取真实内置屏的 `safeAreaInsets.top`、`auxiliaryTopLeftArea`、`auxiliaryTopRightArea`（14 寸默认 `1512 × 982` 实测左翼 `663 pt`、刘海 `185 × 32 pt`、右翼 `664 pt`）。
+- `MirrorCanvas` 在物理刘海下缘挂载极细 `CAShapeLayer` 指引条，仅当光标进入摄像头遮挡区时淡入，零额外着色器开销。
+- `AppDelegate` 维护可选的透明 `NSStatusItem`（`autosaveName = "NotchDesk.NotchSpacer"`），宽度为 `ceil(notch.width + spacerPadding)`，支持 `0 / 12 / 20 / 32 pt` 安全边距与 8 秒半透明定位高亮。
+- `NotchGeometry.menuBarOcclusion` 仅基于层 `25` 窗口元数据（无像素、无标题）每 2 秒检查是否有第三方状态栏图标落入物理刘海区，同时排除自身隔断条窗口 ID。
+- 统一处理 Dock 未显式写入右下角偏好时的默认快速备忘录（`14`），并读取 `wvous-*-modifier` 修饰键。
+
+### 截图工具扩展与 Quick Look 浮窗救回（2.1.0 – 2.2.1）
+
+- `Companion` 在微信、网易有道翻译之外补充 `Shottr`、`Snipaste`、`CleanShot X`、`iShot`、`Bob`、`QQ` 的 Bundle ID 识别；普通遮罩配对逻辑保持不变，仅网易有道翻译启用最高层同层排序。
+- `PreviewPanelPolicy` 覆盖 `com.apple.finder`、`com.apple.quicklook.QuickLookUIService`、`com.apple.quicklook.ui.helper` 与 `com.apple.appkit.xpc.openAndSavePanelService` 的 `layer 0...24` 浮窗/预览/打开保存面板（及非伴随应用的 `layer 0` `AXFloatingWindow`/`AXDialog`）。`DesktopSession` 每 `400 ms` 执行零 AX IPC 的 `hasCandidateOnPanel()` 扫描，命中时立即触发 `WindowGatherer` 迁回可见虚拟主屏。
+
 授权由系统 TCC 管理。Info.plist 中不依赖未经文档确认的录屏或辅助功能用途键。屏幕录制只在用户启动镜像后使用，不采集麦克风或系统音频，也没有添加摄像头、麦克风权限描述。Apple 的录屏状态标记或周期性授权提示会按系统策略显示。参见 [Apple 关于录屏授权的说明](https://support.apple.com/zh-cn/guide/mac-help/mchld6aa7d23/mac)和 [macOS 隐私与事件权限](https://developer.apple.com/videos/play/wwdc2019/701/)。

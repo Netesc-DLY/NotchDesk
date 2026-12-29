@@ -16,30 +16,65 @@ public enum RefreshChoice: Int, CaseIterable, Sendable {
     }
 }
 
+public enum ColorSpaceChoice: Int, CaseIterable, Sendable {
+    case displayP3 = 0
+    case sRGB = 1
+}
+
 public struct DesktopOptions: Equatable, Sendable {
+    public static let allowedSpacerPaddings = [0, 12, 20, 32]
+
     public var refresh: RefreshChoice
     public var lowLatency: Bool
     public var gatherWindows: Bool
+    public var colorSpace: ColorSpaceChoice
+    public var notchGuide: Bool
+    public var notchSpacer: Bool
+    public var spacerPadding: Int
 
-    public init(refresh: RefreshChoice = .automatic, lowLatency: Bool = true, gatherWindows: Bool = true) {
+    public init(refresh: RefreshChoice = .automatic,
+                lowLatency: Bool = true,
+                gatherWindows: Bool = true,
+                colorSpace: ColorSpaceChoice = .displayP3,
+                notchGuide: Bool = true,
+                notchSpacer: Bool = true,
+                spacerPadding: Int = 20) {
         self.refresh = refresh
         self.lowLatency = lowLatency
         self.gatherWindows = gatherWindows
+        self.colorSpace = colorSpace
+        self.notchGuide = notchGuide
+        self.notchSpacer = notchSpacer
+        self.spacerPadding = Self.allowedSpacerPaddings.contains(spacerPadding) ? spacerPadding : 20
     }
 
     private static let key = "NotchDesk.displayOptions.v1"
 
     public static func read(_ defaults: UserDefaults) -> DesktopOptions {
         let fields = defaults.dictionary(forKey: key) ?? [:]
-        return DesktopOptions(refresh: RefreshChoice(rawValue: fields["refresh"] as? Int ?? 0) ?? .automatic,
-                              lowLatency: fields["lowLatency"] as? Bool ?? true,
-                              gatherWindows: fields["gatherWindows"] as? Bool ?? true)
+        let rawPadding = fields["spacerPadding"] as? Int ?? 20
+        return DesktopOptions(
+            refresh: RefreshChoice(rawValue: fields["refresh"] as? Int ?? 0) ?? .automatic,
+            lowLatency: fields["lowLatency"] as? Bool ?? true,
+            gatherWindows: fields["gatherWindows"] as? Bool ?? true,
+            colorSpace: ColorSpaceChoice(rawValue: fields["colorSpace"] as? Int ?? 0) ?? .displayP3,
+            notchGuide: fields["notchGuide"] as? Bool ?? true,
+            notchSpacer: fields["notchSpacer"] as? Bool ?? true,
+            spacerPadding: allowedSpacerPaddings.contains(rawPadding) ? rawPadding : 20
+        )
     }
 
     public func save(_ defaults: UserDefaults) {
         // 只保存显示偏好。运行、授权、桌面布局以及试用状态都不会在下次启动时恢复。
-        defaults.set(["refresh": refresh.rawValue, "lowLatency": lowLatency, "gatherWindows": gatherWindows],
-                     forKey: Self.key)
+        defaults.set([
+            "refresh": refresh.rawValue,
+            "lowLatency": lowLatency,
+            "gatherWindows": gatherWindows,
+            "colorSpace": colorSpace.rawValue,
+            "notchGuide": notchGuide,
+            "notchSpacer": notchSpacer,
+            "spacerPadding": Self.allowedSpacerPaddings.contains(spacerPadding) ? spacerPadding : 20
+        ], forKey: Self.key)
     }
 }
 

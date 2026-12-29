@@ -29,7 +29,7 @@ private final class LocalPointer {
         XCTAssertFalse(window.isVisible)
         XCTAssertFalse(window.isKeyWindow)
         XCTAssertEqual(host.bounds.width, 566, accuracy: 1)
-        XCTAssertLessThan(host.bounds.height, 740)
+        XCTAssertLessThan(host.bounds.height, 840)
         _ = try render()
     }
 
@@ -123,7 +123,7 @@ final class PanelInteractionTests: XCTestCase {
         XCTAssertEqual(picker.segmentCount, 3)
         XCTAssertEqual(picker.selectedSegment, 0)
         let switches = pointer.controls(NSSwitch.self)
-        XCTAssertEqual(switches.count, 2)
+        XCTAssertEqual(switches.count, 4)
         XCTAssertTrue(switches.allSatisfy { $0.state == .on })
         try pointer.press(picker, segment: 2)
         try await pointer.settle()
@@ -135,7 +135,7 @@ final class PanelInteractionTests: XCTestCase {
         defer { reopened.window.close() }
         try await reopened.settle()
         XCTAssertEqual(reopened.controls(NSSegmentedControl.self).first?.selectedSegment, 2)
-        XCTAssertEqual(reopened.controls(NSSwitch.self).map(\.state), [.off, .off])
+        XCTAssertEqual(reopened.controls(NSSwitch.self).map(\.state), [.off, .off, .off, .off])
     }
 
     @MainActor func testNoAccessBlocksLaunchAndStartupCanBeCancelled() async throws {

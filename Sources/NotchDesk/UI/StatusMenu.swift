@@ -24,6 +24,12 @@ final class StatusMenu: NSMenu {
             if current.remaining != nil {
                 keepItem = command("继续使用，不再倒计时", #selector(keep))
             }
+            if current.notch != nil {
+                command("将当前窗口移出刘海区", #selector(nudgeNotch))
+            }
+            if model.options.notchSpacer {
+                command("高亮刘海隔断条（方便 ⌘ 拖动）", #selector(highlightSpacer))
+            }
             command("打开运行面板…", #selector(showPanel))
             command("暂停镜像，使用原生截图或翻译", #selector(pause))
             command("停止并恢复内置屏", #selector(stop))
@@ -33,6 +39,9 @@ final class StatusMenu: NSMenu {
         } else {
             if model.paused != nil {
                 command(model.pausedTrial ? "重新试运行 15 秒" : "恢复全局桌面", #selector(resume))
+            }
+            if model.options.notchSpacer {
+                command("高亮刘海隔断条（方便 ⌘ 拖动）", #selector(highlightSpacer))
             }
             command("打开 NotchDesk…", #selector(showPanel))
         }
@@ -60,6 +69,8 @@ final class StatusMenu: NSMenu {
     }
 
     @objc private func keep() { model.keep() }
+    @objc private func nudgeNotch() { model.nudgeNotch() }
+    @objc private func highlightSpacer() { model.highlightSpacer() }
     @objc private func pause() { model.pause() }
     @objc private func stop() { model.cancel() }
     @objc private func resume() { model.resume() }

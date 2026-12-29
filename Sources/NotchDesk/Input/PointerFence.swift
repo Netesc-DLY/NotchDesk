@@ -12,6 +12,7 @@ final class PointerFence {
     private var boundary: PointerBoundary?
     private let failure: (String) -> Void
     var moved: (() -> Void)?
+    var pointerUpdated: ((CGPoint) -> Void)?
 
     init(failure: @escaping (String) -> Void) { self.failure = failure }
 
@@ -89,7 +90,10 @@ final class PointerFence {
         let button = event.getIntegerValueField(.mouseEventButtonNumber)
         let action = gate.handle(kind, at: event.location, button: button)
         boundary = gate
-        if (kind == .move || kind == .drag), previous != gate.lastValid { moved?() }
+        if (kind == .move || kind == .drag), previous != gate.lastValid {
+            moved?()
+            pointerUpdated?(gate.lastValid)
+        }
         switch action {
         case .pass: return .passUnretained(event)
         case .suppress: return nil
@@ -106,6 +110,7 @@ final class PointerFence {
     func remove() {
         boundary = nil
         moved = nil
+        pointerUpdated = nil
         if let port { CGEvent.tapEnable(tap: port, enable: false) }
         if let source { CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes) }
         if let port { CFMachPortInvalidate(port) }

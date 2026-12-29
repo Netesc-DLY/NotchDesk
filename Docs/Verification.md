@@ -1,4 +1,21 @@
-# NotchDesk 2.0.0 验证记录
+# NotchDesk 2.2.3 验证记录
+
+## 2.1.0 – 2.2.1 增量验证
+
+本轮针对 14 英寸 MacBook Pro（`1512 × 982 pt` / `3024 × 1964 px`，macOS 15.7.5，Xcode 16.4，Swift 6.1.2）完成了以下构建与自动化回归：
+
+| 版本 | 关键变更 | 验证范围 |
+| --- | --- | --- |
+| **2.1.0 (7)** | Display P3 广色域、物理刘海几何与光标指引条、外接屏自动暂停、扩展 8 类截图/翻译工具、默认快速备忘录修复、`CVMetalTextureCacheFlush`、开源 CI/协议 | SwiftPM `72/72`、Xcode `80/80`、`analyze` 通过、Release 验签通过、`--check-guardian` 通过 |
+| **2.2.0 (8)** | 刘海透明隔断条（`Notch Spacer`）、8 秒定位高亮、层 `25` 菜单栏盲区实时检测、可调安全边距 `0 / 12 / 20 / 32 pt` | SwiftPM `73/73`、Xcode `81/81`、`analyze` 通过、Release 验签通过、`--check-guardian` 通过 |
+| **2.2.1 (9)** | `PreviewPanelPolicy` + `400 ms` 元数据门控快速救回被物理屏覆盖的 Quick Look（空格预览）、访达浮窗及打开/存储面板 | SwiftPM `74/74`、Xcode `82/82`、`analyze` 通过、Release 验签通过、`--check-guardian` 通过 |
+| **2.2.2 (10)** | 修复 `presentedTime == 0` 及静止桌面 `.idle` 导致的“持续收到操作或新帧，但画面未更新”误断连，放宽生产超时至 `5s / 8s` 并细化报错诊断 | SwiftPM `76/76`、Xcode `84/84`、`analyze` 通过、Release 验签通过、`--check-guardian` 通过 |
+| **2.2.3 (11)** | 实机复现并修复访达按空格 Quick Look 浮窗 `AXSubrole = "Quick Look"` 被漏判问题，补充 `kAXWindowRole` 过滤 | 实机复现 `frame=(1520,-651,810,643)`、`layer=3`、`subrole="Quick Look"`，验证 AX 迁移至主屏成功 |
+
+### 实机问题发现记录（2.2.0 – 2.2.1）
+
+- **真机拍照 vs 数字截图差异**：在 14 寸 MacBook Pro 上实测发现，无刘海虚拟主屏会让 macOS 将右侧状态栏图标排布穿过物理刘海盲区（`x = 663..848 pt`，宽 `185 pt`），导致数字截图正常而肉眼看不到中间 4～5 个图标。2.2.0 已通过内置透明隔断条与遮挡检测缓解。
+- **Quick Look（空格预览）**：实测运行中按下空格时，`QuickLookUIService` / `WPSQuickLook` 进程正常启动，但浮窗可能沿用被覆盖物理屏坐标。2.2.1 增加了浮窗层级/子角色迁移与快速扫描策略；**仍需在真实单屏镜像会话中按下空格复核 PDF、图片、视频及 WPS 插件的显示效果**（DRM 视频可能仍受 `ScreenCaptureKit` 限制）。
 
 ## 2.0 使用场景和结果
 

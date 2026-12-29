@@ -46,6 +46,7 @@ final class FramePresenter: @unchecked Sendable {
         return review.reading(at: CACurrentMediaTime())
     }
     func motion() { lock.withLock { $0.jobs.motion(at: uptime) } }
+    func noteStreamIdle() { lock.withLock { $0.jobs.streamIdle(at: uptime) } }
     var summary: String {
         let s = lock.withLock { ($0.jobs.health, $0.latency, $0.measured) }
         let mean = s.2 > 0 ? String(format: "%.1f ms", s.1 / Double(s.2)) : "—"
@@ -143,15 +144,20 @@ final class MirrorCanvas {
     private let layout: ActiveLayout
     let presenter: FramePresenter
     private var closed = false
+    private var notchGuideLayer: CAShapeLayer?
+    private var notchGuideEnabled = false
+    private var notchGuideVisible = false
     var health: FrameHealth { presenter.health }
     var firstPresented: (() -> Void)?
 
-    init(layout: ActiveLayout, pixels: CGSize, renderer: MetalPipe, hz: Int, lowLatency: Bool = true,
-         failure: @escaping @MainActor (String) -> Void) throws {
+    init(layout: ActiveLayout, pixels: CGSize, renderer: MetalPipe, hz: Int,
+         lowLatency: Bool = true, colorSpace: ColorSpaceChoice = .displayP3,
+         notchGuide: Bool = true, failure: @escaping @MainActor (String) -> Void) throws {
         guard let screen = NSScreen.find(layout.panelID), screen.frame == layout.appKitPanel else {
             throw DeskError("已找不到内置屏画布位置。")
         }
         self.layout = layout
+        self.notchGuideEnabled = notchGuide && layout.notch != nil
         // AppKit 的全局原点在左下。物理画布要使用完整 frame，包括安全区上方的两侧。
         let rect = screen.frame
         let window = PanelWindow(contentRect: rect, styleMask: [.borderless], backing: .buffered, defer: false)
@@ -178,14 +184,21 @@ final class MirrorCanvas {
         view.framebufferOnly = true
         view.preferredFramesPerSecond = hz
         view.colorPixelFormat = .bgra8Unorm
-        view.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
+        let cgColorSpace = CGColorSpace(name: colorSpace == .displayP3 ? CGColorSpace.displayP3 : CGColorSpace.sRGB)
+        view.colorspace = cgColorSpace
         guard let layer = view.layer as? CAMetalLayer else { throw DeskError("Metal 图层不可用。") }
         layer.isOpaque = false
+        layer.colorspace = cgColorSpace
         layer.drawableSize = pixels
         layer.maximumDrawableCount = lowLatency ? 2 : 3
         layer.allowsNextDrawableTimeout = true
         layer.presentsWithTransaction = false
         layer.displaySyncEnabled = !lowLatency
+        if notchGuideEnabled, let notch = layout.notch {
+            let guide = Self.makeNotchGuideLayer(notch: notch, viewSize: rect.size)
+            layer.addSublayer(guide)
+            notchGuideLayer = guide
+        }
         presenter = FramePresenter(layer: layer, pipe: renderer, syntheticDisplay: CGDisplayIsBuiltin(layout.panelID) == 0, failure: failure)
         presenter.open = { [weak self] in
             guard let self, !self.closed, CGMainDisplayID() == layout.desktopID,
@@ -211,6 +224,32 @@ final class MirrorCanvas {
     var positioned: Bool {
         window.frame == layout.appKitPanel && window.screen?.quartzID == layout.panelID &&
         window.isVisible && window.ignoresMouseEvents
+    }
+
+    private static func makeNotchGuideLayer(notch: NotchGeometry, viewSize: CGSize) -> CAShapeLayer {
+        // 在物理刘海下方边缘绘制极细的半透明指示条，仅当光标进入遮挡区时淡入。
+        let barHeight: CGFloat = 3
+        let barWidth = max(24, notch.width - 24)
+        let x = notch.notchRect.midX - barWidth / 2
+        let y = viewSize.height - notch.height - barHeight - 2
+        let guide = CAShapeLayer()
+        guide.path = CGPath(roundedRect: CGRect(x: x, y: y, width: barWidth, height: barHeight),
+                            cornerWidth: 1.5, cornerHeight: 1.5, transform: nil)
+        guide.fillColor = NSColor.controlAccentColor.withAlphaComponent(0.9).cgColor
+        guide.opacity = 0
+        guide.zPosition = 10
+        return guide
+    }
+
+    func updatePointerGuide(at quartzPoint: CGPoint) {
+        guard notchGuideEnabled, let notch = layout.notch, let guide = notchGuideLayer else { return }
+        let shouldShow = notch.containsPointer(quartzPoint, desktopOrigin: layout.desktop.origin, margin: 4)
+        guard shouldShow != notchGuideVisible else { return }
+        notchGuideVisible = shouldShow
+        CATransaction.begin()
+        CATransaction.setAnimationDuration(0.14)
+        guide.opacity = shouldShow ? 0.9 : 0
+        CATransaction.commit()
     }
 
     func submit(_ frame: SurfaceFrame) { presenter.submit(frame) }

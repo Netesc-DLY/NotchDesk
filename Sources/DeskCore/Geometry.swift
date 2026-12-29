@@ -15,11 +15,27 @@ public enum DesktopCorner: String, CaseIterable, Hashable, Sendable {
 
 public struct CornerLayout: Sendable {
     public let actions: [DesktopCorner: Int]
-    public init(actions: [DesktopCorner: Int]) { self.actions = actions }
+    public let modifiers: [DesktopCorner: Int]
+    public init(actions: [DesktopCorner: Int], modifiers: [DesktopCorner: Int] = [:]) {
+        self.actions = actions
+        self.modifiers = modifiers
+    }
+
+    /// Dock 未显式写入右下角偏好时，macOS 默认为快速备忘录（14）。只读偏好，绝不改写 Dock 设置。
+    public func effectiveAction(for corner: DesktopCorner) -> Int {
+        actions[corner] ?? (corner == .bottomRight ? 14 : 0)
+    }
+
+    public func requiresModifier(for corner: DesktopCorner) -> Bool {
+        (modifiers[corner] ?? 0) != 0
+    }
+
+    public var quickNoteCorners: [DesktopCorner] {
+        DesktopCorner.allCases.filter { effectiveAction(for: $0) == 14 }
+    }
 
     private func cost(of corner: DesktopCorner) -> Int {
-        // 缺省的右下角保留给快速备忘录。只读偏好，绝不改写 Dock 设置。
-        let value = actions[corner] ?? (corner == .bottomRight ? 14 : 0)
+        let value = effectiveAction(for: corner)
         if value == 14 { return 100 }
         return value > 1 ? 10 : 0
     }
@@ -124,5 +140,102 @@ public enum DesktopGeometry {
 
     public static func reservedTop(frame: CGRect, visible: CGRect) -> CGFloat {
         max(0, frame.maxY - visible.maxY)
+    }
+}
+
+/// 物理刘海与两侧可用翼区的几何计算（Quartz 坐标系，原点在主屏左上角）。
+public struct NotchGeometry: Equatable, Sendable {
+    public let screenSize: CGSize
+    public let notchRect: CGRect
+    public let leftWing: CGRect
+    public let rightWing: CGRect
+
+    public var height: CGFloat { notchRect.height }
+    public var width: CGFloat { notchRect.width }
+
+    public init?(screenSize: CGSize, topInset: CGFloat, leftWingWidth: CGFloat, rightWingWidth: CGFloat) {
+        guard screenSize.width > 0, screenSize.height > 0,
+              topInset > 0, topInset < screenSize.height,
+              leftWingWidth >= 0, rightWingWidth >= 0 else { return nil }
+        let notchWidth = screenSize.width - leftWingWidth - rightWingWidth
+        guard notchWidth > 0 else { return nil }
+        self.screenSize = screenSize
+        self.leftWing = CGRect(x: 0, y: 0, width: leftWingWidth, height: topInset)
+        self.notchRect = CGRect(x: leftWingWidth, y: 0, width: notchWidth, height: topInset)
+        self.rightWing = CGRect(x: leftWingWidth + notchWidth, y: 0, width: rightWingWidth, height: topInset)
+    }
+
+    /// 指针是否进入物理摄像头遮挡区域（可选小幅容差，方便提前显示轮廓提示）。
+    public func containsPointer(_ point: CGPoint, desktopOrigin: CGPoint = .zero, margin: CGFloat = 0) -> Bool {
+        let local = CGPoint(x: point.x - desktopOrigin.x, y: point.y - desktopOrigin.y)
+        return notchRect.insetBy(dx: -margin, dy: -margin).contains(local)
+    }
+
+    /// 判断标准窗口的顶部区域是否会被刘海遮挡。
+    public func obscuresWindow(_ window: CGRect, desktopOrigin: CGPoint = .zero) -> Bool {
+        let local = window.offsetBy(dx: -desktopOrigin.x, dy: -desktopOrigin.y)
+        return !local.intersection(notchRect).isEmpty
+    }
+
+    /// 计算将窗口避开刘海后的目标位置（Quartz 原点）；若未遮挡或无法移动则返回 nil。
+    public func clearedOrigin(for window: CGRect, desktop: CGRect) -> CGPoint? {
+        guard obscuresWindow(window, desktopOrigin: desktop.origin) else { return nil }
+        let targetY = desktop.minY + height
+        guard targetY < desktop.maxY - 28 else { return nil }
+        let clampedX = min(max(window.minX, desktop.minX), max(desktop.minX, desktop.maxX - min(window.width, desktop.width)))
+        return CGPoint(x: clampedX, y: targetY)
+    }
+
+    /// 建议的透明菜单栏隔断条宽度（刘海物理宽度 + 两侧安全边距）。
+    public func spacerWidth(padding: CGFloat = 20) -> CGFloat {
+        ceil(width + max(0, padding))
+    }
+
+    /// 仅基于窗口元数据检测是否有第三方菜单栏图标落入物理刘海盲区。
+    public func menuBarOcclusion(items: [MenuBarItemInfo], desktopOrigin: CGPoint = .zero,
+                                 spacerWindowID: CGWindowID? = nil) -> MenuBarOcclusion {
+        let notchInGlobal = notchRect.offsetBy(dx: desktopOrigin.x, dy: desktopOrigin.y)
+        let maxTopY = desktopOrigin.y + height + 6
+        var occluded = 0
+        var spacerAligned = false
+        for item in items where item.layer == 25 && item.alpha > 0.001 &&
+            item.frame.width >= 4 && item.frame.height >= 4 &&
+            item.frame.width < screenSize.width * 0.5 &&
+            item.frame.maxY <= maxTopY && item.frame.minY >= desktopOrigin.y - 2 {
+            let overlap = item.frame.intersection(notchInGlobal)
+            guard !overlap.isEmpty else { continue }
+            if let spacerWindowID, item.windowID == spacerWindowID {
+                if overlap.width >= notchInGlobal.width * 0.7 { spacerAligned = true }
+                continue
+            }
+            if overlap.width >= 2 { occluded += 1 }
+        }
+        return MenuBarOcclusion(occludedCount: occluded, spacerAligned: spacerAligned)
+    }
+}
+
+public struct MenuBarItemInfo: Equatable, Sendable {
+    public let windowID: CGWindowID
+    public let ownerPID: Int32
+    public let frame: CGRect
+    public let layer: Int
+    public let alpha: CGFloat
+
+    public init(windowID: CGWindowID, ownerPID: Int32, frame: CGRect, layer: Int, alpha: CGFloat = 1) {
+        self.windowID = windowID
+        self.ownerPID = ownerPID
+        self.frame = frame
+        self.layer = layer
+        self.alpha = alpha
+    }
+}
+
+public struct MenuBarOcclusion: Equatable, Sendable {
+    public let occludedCount: Int
+    public let spacerAligned: Bool
+
+    public init(occludedCount: Int = 0, spacerAligned: Bool = false) {
+        self.occludedCount = occludedCount
+        self.spacerAligned = spacerAligned
     }
 }

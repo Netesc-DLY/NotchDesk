@@ -115,4 +115,44 @@ final class RecoveryTests: XCTestCase {
         XCTAssertEqual(reading.medianMS, 6, accuracy: 0.01)
         XCTAssertEqual(reading.p95MS, 30, accuracy: 0.01)
     }
+
+    func testStreamIdleSuppressesMotionFalsePositiveButStillCatchesPendingStall() {
+        var frames = FrameHealth()
+        frames.present(at: 0, sequence: 1)
+        for i in 1...100 {
+            let t = Double(i) * 0.1
+            frames.motion(at: t)
+            if i % 5 == 0 { frames.streamIdle(at: t) }
+        }
+        // SCStream 持续报告 .idle 说明静止桌面采集正常，不应误杀。
+        XCTAssertNil(frames.stallReason(at: 10.0, pendingLimit: 5.0, motionLimit: 8.0))
+        // 一旦 .idle 停止且持续移动超限，仍能触发保护。
+        for i in 101...125 { frames.motion(at: Double(i) * 0.1) }
+        XCTAssertEqual(frames.stallReason(at: 12.6, pendingLimit: 5.0, motionLimit: 8.0), .motionWithoutFrames)
+        // 若真有新帧提交却长期未完成送显，即便收到 .idle 仍必须报 .pendingFrame。
+        frames.submit(at: 13.0)
+        frames.streamIdle(at: 18.0)
+        XCTAssertEqual(frames.stallReason(at: 18.5, pendingLimit: 5.0, motionLimit: 8.0), .pendingFrame)
+    }
+
+    func testZeroPresentedTimeAfterFirstFrameDoesNotFalselyStallHealthySession() {
+        var jobs = Submission<Int>()
+        _ = jobs.submit(1, at: 0)
+        _ = jobs.opened()
+        _ = jobs.takeWhenDrawableReady()
+        _ = jobs.gpuCompleted()
+        _ = jobs.didPresent(1, at: 0.02, valid: true)
+        XCTAssertTrue(jobs.firstPresented)
+
+        _ = jobs.submit(2, at: 1.0)
+        for attempt in 1...4 {
+            XCTAssertEqual(jobs.takeWhenDrawableReady()?.sequence, 2)
+            _ = jobs.gpuCompleted()
+            XCTAssertEqual(jobs.didPresent(2, at: 1.0 + Double(attempt) * 0.01, valid: false),
+                           attempt < 4 ? .retry : .none)
+        }
+        // presented 统计不计入虚假的 0 时间戳，但也不得误判卡死。
+        XCTAssertEqual(jobs.health.presented, 1)
+        XCTAssertNil(jobs.health.stallReason(at: 20.0, pendingLimit: 5.0, motionLimit: 8.0))
+    }
 }

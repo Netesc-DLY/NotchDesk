@@ -11,6 +11,10 @@ final class DisplayOptionsTests: XCTestCase {
         XCTAssertEqual(options.refresh, .automatic)
         XCTAssertTrue(options.lowLatency)
         XCTAssertTrue(options.gatherWindows)
+        XCTAssertEqual(options.colorSpace, .displayP3)
+        XCTAssertTrue(options.notchGuide)
+        XCTAssertTrue(options.notchSpacer)
+        XCTAssertEqual(options.spacerPadding, 20)
         for mode in RefreshChoice.allCases {
             for hz in [0, 60, 90, 119] {
                 XCTAssertEqual(mode.mode(maxFPS: hz), 60)
@@ -126,14 +130,29 @@ final class DisplayOptionsTests: XCTestCase {
         let values = try XCTUnwrap(storage.persistentDomain(forName: suite))
         XCTAssertEqual(values.keys.count, 1)
         let fields = try XCTUnwrap(values.values.first as? [String: Any])
-        XCTAssertEqual(Set(fields.keys), ["refresh", "lowLatency", "gatherWindows"])
+        XCTAssertEqual(Set(fields.keys), ["refresh", "lowLatency", "gatherWindows", "colorSpace", "notchGuide", "notchSpacer", "spacerPadding"])
+    }
+
+    func testLegacyV1PreferencesDefaultNewFieldsSafely() throws {
+        let suite = "local.NotchDeskTests.\(UUID().uuidString)"
+        let storage = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { storage.removePersistentDomain(forName: suite) }
+        storage.set(["refresh": 60, "lowLatency": false, "gatherWindows": true], forKey: "NotchDesk.displayOptions.v1")
+        let loaded = DesktopOptions.read(storage)
+        XCTAssertEqual(loaded.refresh, .standard)
+        XCTAssertFalse(loaded.lowLatency)
+        XCTAssertTrue(loaded.gatherWindows)
+        XCTAssertEqual(loaded.colorSpace, .displayP3)
+        XCTAssertTrue(loaded.notchGuide)
+        XCTAssertTrue(loaded.notchSpacer)
+        XCTAssertEqual(loaded.spacerPadding, 20)
     }
 
     func testUnknownOrMalformedSettingsUseSafeDefaults() throws {
         let suite = "local.NotchDeskTests.\(UUID().uuidString)"
         let storage = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { storage.removePersistentDomain(forName: suite) }
-        for record: Any in ["damaged", ["refresh": 144, "gatherWindows": "no", "lowLatency": ["bad"]]] {
+        for record: Any in ["damaged", ["refresh": 144, "gatherWindows": "no", "lowLatency": ["bad"], "colorSpace": 99, "notchGuide": "yes", "notchSpacer": 1, "spacerPadding": 999]] {
             storage.set(record, forKey: "NotchDesk.displayOptions.v1")
             XCTAssertEqual(DesktopOptions.read(storage), DesktopOptions())
         }

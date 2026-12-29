@@ -12,6 +12,8 @@ final class WindowGatherer: @unchecked Sendable {
     private struct Candidate {
         let frame: CGRect
         let rule: CompanionWindow.Migration
+        let bundle: String?
+        let ownerName: String?
     }
     private let state = OSAllocatedUnfairLock(initialState: State())
     private let queue = DispatchQueue(label: "local.NotchDesk.gather", qos: .userInitiated)
@@ -38,11 +40,61 @@ final class WindowGatherer: @unchecked Sendable {
 
     func stop() { state.withLock { $0.stopped = true } }
 
+    /// 将当前前台应用的主窗口下移至物理刘海下方（仅在标题栏被刘海遮挡时移动）。
+    @discardableResult func nudgeFrontmostBelowNotch() -> Bool {
+        guard let notch = layout.notch,
+              let front = NSWorkspace.shared.frontmostApplication,
+              front.processIdentifier != getpid() else { return false }
+        let app = AXUIElementCreateApplication(front.processIdentifier)
+        AXUIElementSetMessagingTimeout(app, 0.2)
+        guard let focused = read(app, kAXFocusedWindowAttribute),
+              CFGetTypeID(focused) == AXUIElementGetTypeID() else { return false }
+        let win = unsafeBitCast(focused, to: AXUIElement.self)
+        AXUIElementSetMessagingTimeout(win, 0.2)
+        guard read(win, kAXSubroleAttribute) as? String == kAXStandardWindowSubrole,
+              (read(win, kAXMinimizedAttribute) as? Bool) != true,
+              (read(win, "AXFullScreen") as? Bool) != true,
+              let frame = axFrame(win),
+              var target = notch.clearedOrigin(for: frame, desktop: layout.desktop) else { return false }
+        var settable = DarwinBoolean(false)
+        guard AXUIElementIsAttributeSettable(win, kAXPositionAttribute as CFString, &settable) == .success,
+              settable.boolValue,
+              let value = AXValueCreate(.cgPoint, &target) else { return false }
+        return AXUIElementSetAttributeValue(win, kAXPositionAttribute as CFString, value) == .success
+    }
+
     private var canMove: Bool {
         !state.withLock { $0.stopped } && overlays.policy.selecting.isEmpty &&
         !CGEventSource.buttonState(.combinedSessionState, button: .left) &&
         !CGEventSource.buttonState(.combinedSessionState, button: .right) &&
         CGMainDisplayID() == layout.desktopID && CGDisplayBounds(layout.panelID) == layout.panel
+    }
+
+    /// 快速元数据扫描：判断是否有普通窗口或 Quick Look / 预览面板仍留在被覆盖的物理屏上。
+    /// 无命中时完全不发起 AX IPC，方便在 400 ms 心跳中及时救回按空格打开的预览窗口。
+    func hasCandidateOnPanel() -> Bool {
+        guard canMove,
+              let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
+                                                    kCGNullWindowID) as? [[String: Any]] else { return false }
+        for info in list {
+            guard let pid = info[kCGWindowOwnerPID as String] as? Int32, pid != getpid(),
+                  let layer = info[kCGWindowLayer as String] as? Int,
+                  let dict = info[kCGWindowBounds as String] as? [String: Any],
+                  let frame = CGRect(dictionaryRepresentation: dict as CFDictionary),
+                  DesktopGeometry.migratedOrigin(of: frame, panel: layout.panel,
+                                                 desktop: layout.desktop) != nil else { continue }
+            let alpha = (info[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1
+            let ownerName = info[kCGWindowOwnerName as String] as? String
+            let bundle = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier
+            guard PreviewPanelPolicy.shouldInspectWindow(bundle: bundle, ownerName: ownerName,
+                                                         layer: layer, alpha: alpha, frame: frame) else { continue }
+            if let family = overlays.family(of: pid) {
+                if CompanionWindow(family: family, frame: frame, level: layer, alpha: alpha)
+                    .migration(on: layout.panel) == .skip { continue }
+            }
+            return true
+        }
+        return false
     }
 
     private func gather() {
@@ -52,18 +104,24 @@ final class WindowGatherer: @unchecked Sendable {
         var candidates = [pid_t: [Candidate]]()
         for info in list {
             guard let pid = info[kCGWindowOwnerPID as String] as? Int32, pid != getpid(),
-                  info[kCGWindowLayer as String] as? Int == 0,
+                  let layer = info[kCGWindowLayer as String] as? Int,
                   let dict = info[kCGWindowBounds as String] as? [String: Any],
                   let frame = CGRect(dictionaryRepresentation: dict as CFDictionary),
                   DesktopGeometry.migratedOrigin(of: frame, panel: layout.panel,
                                                  desktop: layout.desktop) != nil else { continue }
             let alpha = (info[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1
-            guard alpha > 0.001 else { continue }
-            let rule = overlays.family(of: pid).map {
-                CompanionWindow(family: $0, frame: frame, level: 0, alpha: alpha).migration(on: layout.panel)
-            } ?? .standard
-            if rule == .skip { continue }
-            candidates[pid, default: []].append(Candidate(frame: frame, rule: rule))
+            let ownerName = info[kCGWindowOwnerName as String] as? String
+            let bundle = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier
+            guard PreviewPanelPolicy.shouldInspectWindow(bundle: bundle, ownerName: ownerName,
+                                                         layer: layer, alpha: alpha, frame: frame) else { continue }
+            let rule: CompanionWindow.Migration
+            if let family = overlays.family(of: pid) {
+                rule = CompanionWindow(family: family, frame: frame, level: layer, alpha: alpha).migration(on: layout.panel)
+                if rule == .skip { continue }
+            } else {
+                rule = .standard
+            }
+            candidates[pid, default: []].append(Candidate(frame: frame, rule: rule, bundle: bundle, ownerName: ownerName))
         }
         for (pid, frames) in candidates {
             guard canMove else { return }
@@ -73,12 +131,20 @@ final class WindowGatherer: @unchecked Sendable {
             for win in windows {
                 guard canMove else { return }
                 AXUIElementSetMessagingTimeout(win, 0.12)
-                guard read(win, kAXSubroleAttribute) as? String == kAXStandardWindowSubrole,
+                guard (read(win, kAXRoleAttribute) as? String) == kAXWindowRole,
                       (read(win, kAXMinimizedAttribute) as? Bool) != true,
                       (read(win, "AXFullScreen") as? Bool) != true,
                       let frame = axFrame(win),
-                      let candidate = frames.first(where: { corresponds(frame, $0.frame) }),
-                      candidate.rule == .standard || hasWindowControls(win),
+                      let candidate = frames.first(where: { corresponds(frame, $0.frame) }) else { continue }
+                let subrole = read(win, kAXSubroleAttribute) as? String
+                let isCompanion = overlays.family(of: pid) != nil
+                if isCompanion {
+                    guard subrole == kAXStandardWindowSubrole else { continue }
+                } else {
+                    guard PreviewPanelPolicy.allowsSubrole(subrole, bundle: candidate.bundle,
+                                                           ownerName: candidate.ownerName) else { continue }
+                }
+                guard candidate.rule == .standard || hasWindowControls(win),
                       var point = DesktopGeometry.migratedOrigin(of: frame, panel: layout.panel,
                                                                   desktop: layout.desktop) else { continue }
                 var settable = DarwinBoolean(false)

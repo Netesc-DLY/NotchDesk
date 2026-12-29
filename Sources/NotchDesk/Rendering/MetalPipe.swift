@@ -4,6 +4,7 @@ import Foundation
 import IOSurface
 import Metal
 import QuartzCore
+import os
 
 /// CVPixelBuffer、IOSurface、CVMetalTexture 均保留到 GPU 完成。
 /// 只在不同队列间转交只读引用，生产路径没有锁像素、内存拷贝或 CPU 回读。
@@ -42,6 +43,7 @@ final class MetalPipe {
     private let commands: MTLCommandQueue
     private let pipeline: MTLRenderPipelineState
     private let cache: CVMetalTextureCache
+    private let cacheTick = OSAllocatedUnfairLock(initialState: UInt64(0))
 
     init() throws {
         guard let device = MTLCreateSystemDefaultDevice(), let commands = device.makeCommandQueue() else {
@@ -123,6 +125,12 @@ final class MetalPipe {
         command.addCompletedHandler { [frame, bridge] _ in
             withExtendedLifetime((frame, bridge)) {}
         }
+        // 定期清理已不再引用的 IOSurface 映射，避免长时间运行时缓存累积。
+        let shouldFlush = cacheTick.withLock { count -> Bool in
+            count &+= 1
+            return count.isMultiple(of: 120)
+        }
+        if shouldFlush { CVMetalTextureCacheFlush(cache, 0) }
         return command
     }
 

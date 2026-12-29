@@ -70,11 +70,17 @@ public struct Submission<Frame> {
             attempts += 1
             dirty = true
             return schedule() == .draw ? .retry : .none
+        } else if firstPresented, id == sequence, attempts >= 3 {
+            // 首帧已确认上屏后，低延迟/ProMotion 下偶发 presentedTime == 0 且重试耗尽，
+            // 说明 GPU/合成器已完成该帧但未给出扫描时间戳，确认链路存活而不误停会话。
+            health.acknowledgeDelivery(at: now, sequence: id)
+            last = nil
         }
         return .none
     }
 
     public mutating func motion(at now: TimeInterval) { health.motion(at: now) }
+    public mutating func streamIdle(at now: TimeInterval) { health.streamIdle(at: now) }
     public mutating func close() {
         closed = true
         last = nil

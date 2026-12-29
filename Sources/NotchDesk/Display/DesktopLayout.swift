@@ -12,6 +12,8 @@ struct Panel {
     let mm: CGSize
     let pointer: CGPoint
     let maxFPS: Int
+    let notch: NotchGeometry?
+    let supportsDisplayP3: Bool
 
     @MainActor static func inspect() throws -> Panel {
         let id = CGMainDisplayID()
@@ -31,10 +33,23 @@ struct Panel {
         let size = CGDisplayScreenSize(id)
         let fallback = CGSize(width: format.pixels.width * 25.4 / 254,
                               height: format.pixels.height * 25.4 / 254)
+        let notch = Self.detectNotch(on: screen, size: bounds.size)
         return Panel(id: id, initial: bounds, format: format,
                      mm: size.width > 0 && size.height > 0 ? size : fallback,
                      pointer: CGEvent(source: nil)?.location ?? CGPoint(x: bounds.midX, y: bounds.midY),
-                     maxFPS: screen.maximumFramesPerSecond)
+                     maxFPS: screen.maximumFramesPerSecond,
+                     notch: notch,
+                     supportsDisplayP3: screen.canRepresent(.p3))
+    }
+
+    @MainActor static func detectNotch(on screen: NSScreen, size: CGSize) -> NotchGeometry? {
+        guard screen.safeAreaInsets.top > 0,
+              let left = screen.auxiliaryTopLeftArea,
+              let right = screen.auxiliaryTopRightArea else { return nil }
+        return NotchGeometry(screenSize: size,
+                             topInset: screen.safeAreaInsets.top,
+                             leftWingWidth: left.width,
+                             rightWingWidth: right.width)
     }
 }
 
@@ -53,16 +68,22 @@ struct ActiveLayout {
     let panel: CGRect
     let appKitPanel: CGRect
     let topInset: CGFloat
+    var notch: NotchGeometry? = nil
 }
 
 enum DockCorners {
     static func read() -> CornerLayout {
         var actions = [DesktopCorner: Int]()
+        var modifiers = [DesktopCorner: Int]()
         for corner in DesktopCorner.allCases {
             let key = "wvous-\(corner.rawValue)-corner" as CFString
+            let modKey = "wvous-\(corner.rawValue)-modifier" as CFString
             actions[corner] = CFPreferencesCopyAppValue(key, "com.apple.dock" as CFString) as? Int
+            if let mod = CFPreferencesCopyAppValue(modKey, "com.apple.dock" as CFString) as? Int {
+                modifiers[corner] = mod
+            }
         }
-        return CornerLayout(actions: actions)
+        return CornerLayout(actions: actions, modifiers: modifiers)
     }
 }
 
@@ -247,7 +268,8 @@ final class DesktopLayout {
         else { return nil }
         return ActiveLayout(desktopID: desktopID, panelID: panel.id, desktop: desk, panel: builtIn,
                             appKitPanel: physical.frame,
-                            topInset: DesktopGeometry.reservedTop(frame: main.frame, visible: main.visibleFrame))
+                            topInset: DesktopGeometry.reservedTop(frame: main.frame, visible: main.visibleFrame),
+                            notch: panel.notch)
     }
 
     /// 不等待抓帧回调。先尝试显式还原主屏，即使事务失败也始终释放显示对象。

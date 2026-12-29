@@ -11,6 +11,7 @@ final class DesktopSession {
         case preparing(String)
         case live(hz: Int, topInset: Int, trial: Bool)
         case pausedForTool
+        case pausedForDisplay
         case finished(String, error: Bool)
     }
 
@@ -20,9 +21,11 @@ final class DesktopSession {
     private var stopTrial: DispatchWorkItem?
     private var trialWindow = TrialWindow()
     private var options = DesktopOptions()
+    private var activeColorSpace: ColorSpaceChoice = .displayP3
     private var modeHz = 60
     private var rate = RateControl(initial: 60)
     private var rateTask: Task<Void, Never>?
+    private var powerObservers: [NSObjectProtocol] = []
     private var runBegan: TimeInterval = 0
     private var startedStream = false
     private var healthTimer: DispatchSourceTimer?
@@ -35,7 +38,9 @@ final class DesktopSession {
     private var gatherer: WindowGatherer?
     private var overlays: OverlayMonitor?
     private var noteCheck: QuickNoteCheck?
+    private var menuOcclusion = MenuBarOcclusion()
     var activeCorners: CornerLayout? { layout?.corners }
+    var spacerWindowIDProvider: (() -> CGWindowID?)?
     private var activity: NSObjectProtocol?
     private var healthTicks = 0
     private var restoreCheck: DispatchWorkItem?
@@ -56,7 +61,11 @@ final class DesktopSession {
                               input: s.inputFPS, output: s.outputFPS, median: s.medianMS, p95: s.p95MS,
                               tool: overlays?.policy.selecting.first?.rawValue,
                               reserved: Int(active.topInset), physical: active.panel, desktop: active.desktop,
-                              noteCheck: noteCheck?.result)
+                              noteCheck: noteCheck?.result,
+                              colorSpace: activeColorSpace,
+                              notch: active.notch,
+                              coalesced: s.coalesced,
+                              occlusion: menuOcclusion)
     }
 
     @discardableResult func keepRunning() -> Bool {
@@ -113,7 +122,10 @@ final class DesktopSession {
                 try await screens.waitForMode()
                 try self.check(ticket)
 
-                let plan = CapturePlan(id: screens.desktopID, format: panel.format, hz: hz)
+                let colorMode: ColorSpaceChoice = options.colorSpace == .displayP3 && panel.supportsDisplayP3
+                    ? .displayP3 : .sRGB
+                self.activeColorSpace = colorMode
+                let plan = CapturePlan(id: screens.desktopID, format: panel.format, hz: hz, colorSpace: colorMode)
                 self.stage("正在验证虚拟屏画面和 GPU", timeout: 8, ticket: ticket)
                 try await plan.preflight(on: pipe)
                 try self.check(ticket)
@@ -125,7 +137,9 @@ final class DesktopSession {
                 let filter = try await plan.filter()
                 try self.check(ticket)
                 let output = try MirrorCanvas(layout: arrangement, pixels: panel.format.pixels,
-                                              renderer: pipe, hz: hz, lowLatency: options.lowLatency, failure: failed)
+                                              renderer: pipe, hz: hz, lowLatency: options.lowLatency,
+                                              colorSpace: colorMode, notchGuide: options.notchGuide,
+                                              failure: failed)
                 self.canvas = output
                 // 真正收到 drawable 的 presented 回调之后才限制光标。
                 output.firstPresented = { [weak self] in
@@ -133,6 +147,7 @@ final class DesktopSession {
                 }
                 let stream = try DesktopCapture(plan: plan, filter: filter, limit: self.rate.applied,
                                                  frame: { [presenter = output.presenter] in presenter.submit($0) },
+                                                 idle: { [presenter = output.presenter] in presenter.noteStreamIdle() },
                                                  failure: { [weak self] reason in
                     guard let self, self.state.accepts(ticket) else { return }
                     self.captureInterrupted(reason)
@@ -179,6 +194,7 @@ final class DesktopSession {
             return
         }
         fence.moved = { [weak canvas] in canvas?.noteMotion() }
+        fence.pointerUpdated = { [weak canvas] point in canvas?.updatePointerGuide(at: point) }
         timeout?.cancel()
         timeout = nil
         guard state.activate(ticket) else { return }
@@ -190,7 +206,7 @@ final class DesktopSession {
         }
         overlays = monitorTools
         monitorTools.refreshOwners()
-        if let corners = layout?.corners, corners.actions.values.contains(14) {
+        if let corners = layout?.corners, !corners.quickNoteCorners.isEmpty {
             noteCheck = QuickNoteCheck(desktop: active.desktop, preferences: corners)
         }
         if options.gatherWindows {
@@ -198,7 +214,10 @@ final class DesktopSession {
             gatherer = mover
             mover.schedule()
         }
+        observePowerState(ticket: ticket)
         healthTicks = 0
+        menuOcclusion = MenuBarOcclusion()
+        checkMenuBarOcclusion()
         let monitor = DispatchSource.makeTimerSource(queue: .main)
         monitor.schedule(deadline: .now() + .milliseconds(400),
                          repeating: .milliseconds(400), leeway: .milliseconds(40))
@@ -232,8 +251,15 @@ final class DesktopSession {
             stop("显示布局或输入状态已改变，镜像已停止。", error: true)
             return
         }
-        if canvas.health.stalled(at: uptime) {
-            captureInterrupted("持续收到操作或新帧，但画面未更新，已停止镜像。")
+        let health = canvas.health
+        if let reason = health.stallReason(at: uptime, pendingLimit: 5.0, motionLimit: 8.0) {
+            log.error("画面健康检查超时：reason=\(String(describing: reason), privacy: .public) submitted=\(health.submitted) presented=\(health.presented)")
+            switch reason {
+            case .pendingFrame:
+                captureInterrupted("画面连续 5 秒未能完成送显，已恢复内置屏（可尝试关闭“低延迟显示”或切换至 60 Hz）。")
+            case .motionWithoutFrames:
+                captureInterrupted("光标持续移动但超过 8 秒未收到画面更新，已恢复内置屏（可尝试重新启动或切换至 60 Hz）。")
+            }
             return
         }
         healthTicks += 1
@@ -247,8 +273,34 @@ final class DesktopSession {
                 return
             }
             adjustCaptureRate()
+            checkMenuBarOcclusion()
             gatherer?.schedule()
+        } else if let gatherer, gatherer.hasCandidateOnPanel() {
+            // 按空格触发的 Quick Look 浮窗若落在被覆盖的物理屏上，立即救回虚拟主屏。
+            gatherer.schedule()
         }
+    }
+
+    private func checkMenuBarOcclusion() {
+        guard let active, let notch = active.notch,
+              let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
+                                                    kCGNullWindowID) as? [[String: Any]] else {
+            menuOcclusion = MenuBarOcclusion()
+            return
+        }
+        var items = [MenuBarItemInfo]()
+        items.reserveCapacity(list.count)
+        for info in list {
+            guard let layer = info[kCGWindowLayer as String] as? Int, layer == 25,
+                  let number = info[kCGWindowNumber as String] as? CGWindowID,
+                  let pid = info[kCGWindowOwnerPID as String] as? Int32,
+                  let dict = info[kCGWindowBounds as String] as? [String: Any],
+                  let frame = CGRect(dictionaryRepresentation: dict as CFDictionary) else { continue }
+            let alpha = (info[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1
+            items.append(MenuBarItemInfo(windowID: number, ownerPID: pid, frame: frame, layer: layer, alpha: alpha))
+        }
+        menuOcclusion = notch.menuBarOcclusion(items: items, desktopOrigin: active.desktop.origin,
+                                               spacerWindowID: spacerWindowIDProvider?())
     }
 
     private func adjustCaptureRate() {
@@ -266,8 +318,45 @@ final class DesktopSession {
         }
     }
 
+    private func observePowerState(ticket: UInt64) {
+        clearPowerObservers()
+        let center = NotificationCenter.default
+        for name in [Notification.Name.NSProcessInfoPowerStateDidChange,
+                     ProcessInfo.thermalStateDidChangeNotification] {
+            let observer = center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, self.state.accepts(ticket) else { return }
+                    self.adjustCaptureRate()
+                }
+            }
+            powerObservers.append(observer)
+        }
+    }
+
+    private func clearPowerObservers() {
+        let center = NotificationCenter.default
+        for observer in powerObservers { center.removeObserver(observer) }
+        powerObservers.removeAll()
+    }
+
+    func nudgeFrontmostBelowNotch() {
+        guard state.phase == .running, let active, active.notch != nil else { return }
+        if let mover = gatherer {
+            mover.nudgeFrontmostBelowNotch()
+        } else if let overlays {
+            WindowGatherer(active, overlays: overlays).nudgeFrontmostBelowNotch()
+        }
+    }
+
     func screenChanged() {
         guard state.phase == .running else { return }
+        if let connected = try? onlineDisplays(), let active,
+           connected.count > 2 || !connected.contains(active.panelID) {
+            log.notice("检测到外接显示器或拓扑变化，已静默暂停并恢复内置屏。")
+            stop(report: false)
+            status?(.pausedForDisplay)
+            return
+        }
         if layout?.readLayout()?.panel != active?.panel {
             stop("检测到显示器重排，已恢复内置屏。", error: true)
         }
@@ -317,6 +406,7 @@ final class DesktopSession {
         startedStream = false
         healthTimer?.cancel()
         healthTimer = nil
+        clearPowerObservers()
 
         // 顺序很重要。先释放输入和遮罩，再停止抓帧和还原原点。守护进程最后解除。
         gatherer?.stop()
@@ -336,6 +426,7 @@ final class DesktopSession {
         layout?.restore(cursor: cursor)
         layout = nil
         active = nil
+        menuOcclusion = MenuBarOcclusion()
         if let activity { ProcessInfo.processInfo.endActivity(activity) }
         activity = nil
         guardian?.stop()

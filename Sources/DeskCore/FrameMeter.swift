@@ -8,10 +8,13 @@ public struct FrameMeter: Sendable {
         public let medianMS: Double
         public let p95MS: Double
         public let samples: Int
+        public let coalesced: Int
+
+        public var isIdle: Bool { inputFPS == 0 && outputFPS == 0 }
     }
 
     private struct Ring: Sendable {
-        var values = Array(repeating: -Double.infinity, count: 256)
+        var values = Array(repeating: -Double.infinity, count: 512)
         var next = 0
 
         mutating func put(_ value: Double) {
@@ -55,6 +58,7 @@ public struct FrameMeter: Sendable {
         let median = delays.isEmpty ? 0 : delays[delays.count / 2]
         let high = delays.isEmpty ? 0 : delays[Int(ceil(Double(delays.count) * 0.95)) - 1]
         return Reading(inputFPS: Double(inputCount) / period, outputFPS: Double(count) / period,
-                       medianMS: median, p95MS: high, samples: count)
+                       medianMS: median, p95MS: high, samples: count,
+                       coalesced: max(0, inputCount - count))
     }
 }

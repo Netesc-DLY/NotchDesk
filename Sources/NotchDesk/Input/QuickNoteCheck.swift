@@ -26,7 +26,7 @@ final class QuickNoteCheck {
              QuickNoteCheck.findPreview(corner, in: desktop)
          }) {
         self.desktop = desktop
-        self.corners = DesktopCorner.allCases.filter { preferences.actions[$0] == 14 }
+        self.corners = preferences.quickNoteCorners
         self.inspect = inspect
     }
 

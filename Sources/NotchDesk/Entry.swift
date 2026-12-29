@@ -32,9 +32,13 @@ enum Entry {
                 let mode = options.refresh.mode(maxFPS: panel.maxFPS)
                 let limit = options.refresh.capture(mode: mode, powerSaving: DesktopSession.powerSaving)
                 print("HiDPI \(Int(f.points.width))×\(Int(f.points.height)) pt / \(Int(f.pixels.width))×\(Int(f.pixels.height)) px · max \(panel.maxFPS) Hz")
+                print("色彩空间支持 Display P3: \(panel.supportsDisplayP3 ? "是" : "否") · 当前计划 \(options.colorSpace == .displayP3 && panel.supportsDisplayP3 ? "Display P3" : "sRGB")")
+                if let notch = panel.notch {
+                    print("物理刘海 \(Int(notch.width))×\(Int(notch.height)) pt · 左翼 \(Int(notch.leftWing.width)) pt / 右翼 \(Int(notch.rightWing.width)) pt")
+                }
                 print("CGVirtualDisplay API ✓  Metal pipeline ✓")
                 print("虚拟桌面计划 \(mode) Hz · 采集上限 \(limit) fps")
-                let notes = DesktopCorner.allCases.filter { preferences.actions[$0] == 14 }
+                let notes = preferences.quickNoteCorners
                 if !notes.isEmpty { print("快速备忘录 · " + notes.map(\.title).joined(separator: "、")) }
                 if let offset = preferences.candidates(size: f.points).first {
                     print("预计接点 · \(preferences.preferred.title) (\(Int(offset.x)), \(Int(offset.y)))")
